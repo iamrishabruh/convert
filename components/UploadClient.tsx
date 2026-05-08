@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createBrowserSupabase } from '@/lib/supabase-browser';
+import { saveActiveJob, loadActiveJob, clearActiveJob, TERMINAL_STATUSES } from '@/lib/active-job';
 
 // TODO: add new presets here when they are added to lib/presets.ts
 // Each entry is [presetKey, displayName] — key must match the key in PRESETS exactly.
@@ -115,15 +116,25 @@ export function UploadClient() {
 
   const isPaired = PAIRED_PRESETS.has(preset);
 
+  // On mount: restore any in-progress or recently finished job from localStorage
   useEffect(() => {
-    if (!job || ['completed', 'failed'].includes(job.status)) return;
+    const stored = loadActiveJob();
+    if (stored) setJob(stored);
+  }, []);
+
+  // Poll while job is non-terminal; keep localStorage in sync with every update
+  useEffect(() => {
+    if (!job || TERMINAL_STATUSES.has(job.status)) return;
     const timer = setInterval(async () => {
       const supabase = createBrowserSupabase();
       const { data } = await supabase.auth.getSession();
       if (!data.session) return;
-      const res = await fetch(`/api/jobs/${job.id}`, { headers: { authorization: `Bearer ${data.session.access_token}` } });
+      const res  = await fetch(`/api/jobs/${job.id}`, { headers: { authorization: `Bearer ${data.session.access_token}` } });
       const json = await res.json();
-      if (res.ok) setJob(json.job);
+      if (res.ok && json.job) {
+        setJob(json.job);
+        saveActiveJob(json.job);
+      }
     }, 2500);
     return () => clearInterval(timer);
   }, [job]);
@@ -177,6 +188,7 @@ export function UploadClient() {
       setIsLimitError(res.status === 402);
       return;
     }
+    saveActiveJob(json.job);
     setJob(json.job);
   }
 
@@ -412,7 +424,7 @@ export function UploadClient() {
                 </a>
               )}
               {job.status === 'failed' && (
-                <button className="btn-secondary w-full" onClick={() => setJob(null)}>Try again</button>
+                <button className="btn-secondary w-full" onClick={() => { clearActiveJob(); setJob(null); }}>Try again</button>
               )}
             </div>
           )}

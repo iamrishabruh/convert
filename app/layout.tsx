@@ -1,6 +1,7 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import { Navbar } from '@/components/Navbar';
+import { ActiveJobBanner } from '@/components/ActiveJobBanner';
 
 export const metadata: Metadata = {
   title: 'Convert — Business Image Packs',
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <Navbar />
+        <ActiveJobBanner />
         {children}
       </body>
     </html>

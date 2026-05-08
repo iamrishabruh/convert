@@ -87,13 +87,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Your ${plan.name} plan allows ${plan.maxImagesPerJob} images per job. Upload fewer images or upgrade.` }, { status: 402 });
   }
 
-  const { count: storedJobs } = await supabase
-    .from('conversion_jobs')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', user.id);
-  if ((storedJobs || 0) >= plan.features.maxStoredJobs) {
-    return NextResponse.json({ error: `Your ${plan.name} plan stores ${plan.features.maxStoredJobs} jobs. Upgrade for more job history.` }, { status: 402 });
-  }
+  // Job history is never a blocker — jobs are always allowed regardless of stored count.
+  // History may fail to display or be pruned later, but it never prevents a new conversion.
 
   const month = currentMonthKey();
   await supabase.from('usage_monthly').upsert({ user_id: user.id, month, images_used: 0 }, { onConflict: 'user_id,month', ignoreDuplicates: true });
