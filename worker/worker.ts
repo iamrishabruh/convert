@@ -1,3 +1,6 @@
+import { config } from 'dotenv';
+config({ path: '.env.local' });
+
 import { Job, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import archiver from 'archiver';
