@@ -9,7 +9,7 @@ import { createConvertQueue, queuePriorityForPlan } from '@/lib/queue';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 function sanitizeSlug(input: string, fallback: string) {
@@ -24,6 +24,7 @@ function sanitizeSlug(input: string, fallback: string) {
 function extensionForFile(file: File) {
   if (file.type === 'image/png') return 'png';
   if (file.type === 'image/webp') return 'webp';
+  if (file.type === 'image/heic' || file.type === 'image/heif') return 'heic';
   return 'jpg';
 }
 
@@ -45,11 +46,8 @@ export async function POST(req: NextRequest) {
   const images = form.getAll('images').filter((v): v is File => v instanceof File);
   if (!images.length) return NextResponse.json({ error: 'Upload at least one image' }, { status: 400 });
   for (const f of images) {
-    if (f.type === 'image/heic' || f.type === 'image/heif') {
-      return NextResponse.json({ error: 'HEIC/HEIF uploads are disabled until the production Sharp/libvips build is verified. Please export JPG, PNG, or WebP.' }, { status: 400 });
-    }
-    if (!ACCEPTED.has(f.type)) return NextResponse.json({ error: `Unsupported file type: ${f.name} (${f.type || 'unknown'})` }, { status: 400 });
-    if (f.size > MAX_FILE_BYTES) return NextResponse.json({ error: `${f.name} is over 15MB. Compress or split the batch.` }, { status: 400 });
+    if (!ACCEPTED.has(f.type)) return NextResponse.json({ error: `Unsupported file type: "${f.name}" (${f.type || 'unknown'}). Use JPG, PNG, WebP, or HEIC.` }, { status: 400 });
+    if (f.size > MAX_FILE_BYTES) return NextResponse.json({ error: `"${f.name}" is over 15MB. Compress or resize it before uploading.` }, { status: 400 });
   }
 
   const supabase = createSupabaseAdmin();

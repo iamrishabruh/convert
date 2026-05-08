@@ -1,7 +1,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 
-import { Job, Worker } from 'bullmq';
+import { Job, UnrecoverableError, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import archiver from 'archiver';
 import { PassThrough } from 'stream';
@@ -9,7 +9,7 @@ import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { getPreset } from '@/lib/presets';
 import { ConvertJobPayload } from '@/lib/queue';
 import { currentMonthKey } from '@/lib/plans';
-import { createSideBySide, extForFormat, transformImage } from './image';
+import { createSideBySide, extForFormat, transformImage, validateImageBuffer } from './image';
 
 function slug(input: string) { return input.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'image'; }
 function safeOriginalName(input: string, fallbackExt = 'jpg') {
@@ -57,15 +57,35 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
   let outputCount = 0;
   const sourceBuffers: { name: string; buffer: Buffer }[] = [];
 
+  // Pre-flight: download and validate all source images before generating any outputs.
+  // Fail immediately (UnrecoverableError) on bad image data — retrying won't help.
+  const downloadedFiles: { file: typeof files[0]; buffer: Buffer }[] = [];
   for (const file of files) {
     const { data, error } = await supabase.storage.from('source-images').download(file.source_path);
-    if (error || !data) throw new Error(error?.message || `Unable to download ${file.source_path}`);
+    if (error || !data) throw new Error(`Download failed for "${file.original_filename}": ${error?.message || 'unknown error'}`);
     const buffer = Buffer.from(await data.arrayBuffer());
+    try {
+      await validateImageBuffer(buffer, file.original_filename);
+    } catch (validationErr) {
+      const msg = validationErr instanceof Error ? validationErr.message : String(validationErr);
+      throw new UnrecoverableError(msg);
+    }
+    downloadedFiles.push({ file, buffer });
+  }
+
+  // All images validated — now generate outputs.
+  for (const { file, buffer } of downloadedFiles) {
     sourceBuffers.push({ name: file.original_filename, buffer });
     const base = `${job.filename_prefix || 'convert'}-${slug(file.original_filename)}`;
     entries.push({ path: `originals/${safeOriginalName(file.original_filename)}`, buffer });
     for (const spec of preset.outputs) {
-      const out = await transformImage(buffer, spec, job.watermark_text || job.business_name || '');
+      let out: Buffer;
+      try {
+        out = await transformImage(buffer, spec, job.watermark_text || job.business_name || '');
+      } catch (transformErr) {
+        const msg = transformErr instanceof Error ? transformErr.message : String(transformErr);
+        throw new UnrecoverableError(`Failed to generate "${spec.suffix}" output for "${file.original_filename}": ${msg}`);
+      }
       const ext = extForFormat(spec.format);
       entries.push({ path: `${spec.folder}/${base}-${spec.suffix}.${ext}`, buffer: out });
       outputCount++;
