@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
   const filename = `${baseName}-${rawW}x${rawH}.${ext}`;
   const mime     = format === 'jpeg' ? 'image/jpeg' : format === 'png' ? 'image/png' : 'image/webp';
 
-  return new NextResponse(resized, {
+  return new NextResponse(new Uint8Array(resized), {
     status: 200,
     headers: {
       ...headers,
