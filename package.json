@@ -18,7 +18,7 @@
     "@supabase/supabase-js": "latest",
     "archiver": "latest",
     "bullmq": "latest",
-    "dotenv": "^17.4.2",
+    "dotenv": "latest",
     "ioredis": "latest",
     "next": "latest",
     "react": "latest",
@@ -39,7 +39,6 @@
     "postcss": "latest",
     "tailwindcss": "latest",
     "tsx": "latest",
-    "typescript": "latest",
-    "type": "module"
+    "typescript": "latest"
   }
 }
