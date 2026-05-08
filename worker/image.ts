@@ -27,15 +27,15 @@ export async function validateImageBuffer(buffer: Buffer, filename: string): Pro
 }
 
 /**
- * Returns the Convert logo as a small inline SVG badge sized to ~18% of the reference width.
+ * Returns the Convert logo as a small inline SVG badge sized to ~11% of the reference width.
  * Uses the same logo geometry as public/convert-logo.svg.
  * Always much smaller than any output image — safe to composite regardless of fit mode.
  */
 function convertLogoBadge(refWidth: number): Buffer {
-  const size = Math.max(80, Math.min(220, Math.floor(refWidth * 0.18)));
+  const size = Math.max(56, Math.min(140, Math.floor(refWidth * 0.11)));
   return Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 500 500">` +
-    `<rect width="500" height="500" fill="rgba(0,0,0,0.60)"/>` +
+    `<rect width="500" height="500" fill="rgba(0,0,0,0.32)"/>` +
     `<path d="M58 217V341H181" stroke="#F0EEE8" stroke-width="18" stroke-linecap="square" fill="none"/>` +
     `<path d="M316 159H439V283" stroke="#F0EEE8" stroke-width="18" stroke-linecap="square" fill="none"/>` +
     `<text x="250" y="270" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" ` +
@@ -102,15 +102,26 @@ export async function transformImage(
     // This prevents "composite must have same dimensions or smaller" with fit:'inside'.
     const resizedBuf = await pipeline.png().toBuffer();
     const meta       = await sharp(resizedBuf).metadata();
-    const actualW    = meta.width ?? spec.width;
+    const actualW    = meta.width  ?? spec.width;
+    const actualH    = meta.height ?? spec.height;
 
     const badge =
       watermark!.type === 'logo'
         ? convertLogoBadge(actualW)
         : textWatermarkBadge((watermark as { type: 'text'; text: string }).text, actualW);
 
+    // Read badge dimensions so we can place it with explicit padding from the corner
+    const badgeMeta = await sharp(badge).metadata();
+    const bw = badgeMeta.width  ?? 100;
+    const bh = badgeMeta.height ?? 100;
+    const pad = Math.max(12, Math.floor(actualW * 0.025)); // ~2.5% of width, min 12px
+
     const composited = sharp(resizedBuf)
-      .composite([{ input: badge, gravity: 'southeast' }]);
+      .composite([{
+        input: badge,
+        left: Math.max(0, actualW  - bw - pad),
+        top:  Math.max(0, actualH  - bh - pad),
+      }]);
 
     if (spec.format === 'jpeg') return composited.jpeg({ quality: spec.quality, mozjpeg: true }).toBuffer();
     if (spec.format === 'png')  return composited.png({ quality: spec.quality }).toBuffer();

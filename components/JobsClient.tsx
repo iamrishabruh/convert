@@ -68,71 +68,41 @@ export function JobsClient() {
 
   useEffect(() => { load(); }, []);
 
-  const failed = jobs.filter(j => j.status === 'failed');
-  const active = jobs.filter(j => j.status === 'queued' || j.status === 'processing');
-  const completed = jobs.filter(j => j.status === 'completed');
-  const rest = jobs.filter(j => !['failed', 'queued', 'processing', 'completed'].includes(j.status));
-
+  // Jobs are already sorted newest-first from the query. Render as a single flat list
+  // so chronological order is always preserved — no grouping that would reorder entries.
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-black">Job history</h1>
-          <p className="mt-1 text-sm text-slate-400">Credits reserved at queue time. Failed jobs auto-refund credits after final retry.</p>
+          <p className="eyebrow">Account</p>
+          <h1 className="mt-2 text-3xl font-black tracking-[-0.05em]">Job history</h1>
+          <p className="mt-1 text-sm text-muted">Most recent jobs at the top. Credits reserved at queue time — failed jobs auto-refund.</p>
         </div>
         <div className="flex gap-3">
           <button onClick={load} className="btn-secondary text-sm">Refresh</button>
-          <Link href="/app/upload" className="btn text-sm">New job</Link>
+          <Link href="/app/upload" className="btn text-sm">New job →</Link>
         </div>
       </div>
 
-      {loading && <p className="text-slate-400">Loading jobs…</p>}
+      {loading && <p className="text-muted">Loading…</p>}
       {error && <p className="text-red-300">{error}</p>}
 
       {!loading && jobs.length === 0 && (
         <div className="card text-center py-12">
-          <p className="text-slate-400">No jobs yet.</p>
+          <p className="text-muted">No jobs yet.</p>
           <Link href="/app/upload" className="btn mt-4 inline-block">Create your first image pack</Link>
         </div>
       )}
 
-      {active.length > 0 && (
-        <Section title="In progress" count={active.length}>
-          {active.map(j => <JobRow key={j.id} job={j} />)}
-        </Section>
-      )}
-
-      {failed.length > 0 && (
-        <Section title="Failed" count={failed.length} accent="text-red-400">
-          <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-1">
-            {failed.map(j => <JobRow key={j.id} job={j} />)}
-          </div>
-        </Section>
-      )}
-
-      {completed.length > 0 && (
-        <Section title="Completed" count={completed.length} accent="text-emerald-400">
-          {completed.map(j => <JobRow key={j.id} job={j} />)}
-        </Section>
-      )}
-
-      {rest.length > 0 && (
-        <Section title="Other" count={rest.length}>
-          {rest.map(j => <JobRow key={j.id} job={j} />)}
-        </Section>
+      {!loading && jobs.length > 0 && (
+        <div className="space-y-3">
+          {jobs.map(j => <JobRow key={j.id} job={j} />)}
+        </div>
       )}
     </div>
   );
 }
 
-function Section({ title, count, accent, children }: { title: string; count: number; accent?: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <h2 className={`mb-3 text-sm font-bold uppercase tracking-widest ${accent ?? 'text-slate-400'}`}>{title} <span className="ml-1 font-normal">({count})</span></h2>
-      <div className="space-y-3">{children}</div>
-    </div>
-  );
-}
 
 function JobRow({ job }: { job: Job }) {
   const cfg = STATUS_CONFIG[job.status] ?? STATUS_CONFIG.queued;
