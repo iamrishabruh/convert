@@ -1,13 +1,18 @@
-import { Worker } from 'bullmq';
+import { Job, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import archiver from 'archiver';
 import { PassThrough } from 'stream';
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { getPreset } from '@/lib/presets';
 import { ConvertJobPayload } from '@/lib/queue';
+import { currentMonthKey } from '@/lib/plans';
 import { createSideBySide, extForFormat, transformImage } from './image';
 
 function slug(input: string) { return input.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'image'; }
+function safeOriginalName(input: string, fallbackExt = 'jpg') {
+  const ext = input.includes('.') ? input.split('.').pop()?.replace(/[^a-z0-9]+/gi, '').toLowerCase() : fallbackExt;
+  return `${slug(input)}.${ext || fallbackExt}`;
+}
 
 async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -22,16 +27,24 @@ async function zipFromEntries(entries: { path: string; buffer: Buffer }[]) {
   const archive = archiver('zip', { zlib: { level: 8 } });
   const pass = new PassThrough();
   archive.pipe(pass);
-  for (const entry of entries) archive.append(entry.buffer, { name: entry.path });
+  for (const entry of entries) archive.append(entry.buffer, { name: entry.path.replace(/^\/+/, '') });
   await archive.finalize();
   return streamToBuffer(pass);
 }
 
-async function processJob(jobId: string) {
+async function processJob(bullJob: Job<ConvertJobPayload>) {
+  const jobId = bullJob.data.jobId;
   const supabase = createSupabaseAdmin();
-  await supabase.from('conversion_jobs').update({ status: 'processing', started_at: new Date().toISOString() }).eq('id', jobId);
+  await supabase
+    .from('conversion_jobs')
+    .update({ status: 'processing', started_at: new Date().toISOString(), retry_count: bullJob.attemptsMade })
+    .eq('id', jobId);
   const { data: job, error: jobError } = await supabase.from('conversion_jobs').select('*').eq('id', jobId).single();
   if (jobError || !job) throw new Error(jobError?.message || 'Job not found');
+  if (job.status === 'completed') {
+    console.log('[worker] skipping already completed job', { jobId, bullJobId: bullJob.id });
+    return;
+  }
   const preset = getPreset(job.preset);
   if (!preset) throw new Error('Invalid preset');
   const { data: files, error: filesError } = await supabase.from('conversion_job_files').select('*').eq('job_id', jobId).order('created_at', { ascending: true });
@@ -47,7 +60,7 @@ async function processJob(jobId: string) {
     const buffer = Buffer.from(await data.arrayBuffer());
     sourceBuffers.push({ name: file.original_filename, buffer });
     const base = `${job.filename_prefix || 'convert'}-${slug(file.original_filename)}`;
-    entries.push({ path: `originals/${file.original_filename}`, buffer });
+    entries.push({ path: `originals/${safeOriginalName(file.original_filename)}`, buffer });
     for (const spec of preset.outputs) {
       const out = await transformImage(buffer, spec, job.watermark_text || job.business_name || '');
       const ext = extForFormat(spec.format);
@@ -70,20 +83,65 @@ async function processJob(jobId: string) {
   const zipPath = `${job.user_id}/${jobId}/convert-${jobId}.zip`;
   const { error: uploadError } = await supabase.storage.from('output-zips').upload(zipPath, zipBuffer, { contentType: 'application/zip', upsert: true });
   if (uploadError) throw new Error(uploadError.message);
-  await supabase.from('conversion_jobs').update({ status: 'completed', completed_at: new Date().toISOString(), output_file_count: outputCount, zip_path: zipPath }).eq('id', jobId);
+  await supabase.from('conversion_jobs').update({ status: 'completed', completed_at: new Date().toISOString(), output_file_count: outputCount, zip_path: zipPath, error_message: null, retry_count: bullJob.attemptsMade }).eq('id', jobId);
+}
+
+async function refundFailedJob(jobId: string, reason: string, retryCount: number) {
+  const supabase = createSupabaseAdmin();
+  const { data: job, error } = await supabase
+    .from('conversion_jobs')
+    .select('id,user_id,source_image_count,created_at')
+    .eq('id', jobId)
+    .single();
+  if (error || !job) {
+    console.error('[worker] failed job lookup for refund failed', { jobId, error: error?.message });
+    return;
+  }
+
+  const month = currentMonthKey(new Date(job.created_at));
+  await supabase.from('conversion_jobs').update({
+    status: 'failed',
+    error_message: reason,
+    completed_at: new Date().toISOString(),
+    retry_count: retryCount
+  }).eq('id', jobId);
+
+  // Reservations charge one source image credit when queued; refunds reverse that ledger entry once final failure is known.
+  const { error: refundError } = await supabase.rpc('refund_usage', {
+    p_user_id: job.user_id,
+    p_month: month,
+    p_job_id: jobId,
+    p_amount: job.source_image_count,
+    p_reason: reason || 'worker_failed'
+  });
+  if (refundError) console.error('[worker] usage refund failed', { jobId, error: refundError.message });
 }
 
 const connection = new IORedis(process.env.REDIS_URL!, { maxRetriesPerRequest: null, enableReadyCheck: false });
 
 const worker = new Worker<ConvertJobPayload>('convert-image-jobs', async (job) => {
-  await processJob(job.data.jobId);
-}, { connection, concurrency: Number(process.env.WORKER_CONCURRENCY || 2) });
+  await processJob(job);
+}, {
+  connection,
+  concurrency: Number(process.env.WORKER_CONCURRENCY || 2),
+  lockDuration: Number(process.env.WORKER_LOCK_DURATION_MS || 10 * 60 * 1000)
+});
 
-worker.on('completed', (job) => console.log(`completed ${job.id}`));
+worker.on('completed', (job) => {
+  const duration = job.finishedOn && job.processedOn ? job.finishedOn - job.processedOn : undefined;
+  console.log('[worker] completed', { jobId: job.data.jobId, bullJobId: job.id, durationMs: duration });
+});
 worker.on('failed', async (job, err) => {
-  console.error(`failed ${job?.id}`, err);
+  console.error('[worker] failed attempt', { jobId: job?.data.jobId, bullJobId: job?.id, attemptsMade: job?.attemptsMade, attempts: job?.opts.attempts, error: err.message });
   const jobId = job?.data.jobId;
-  if (jobId) await createSupabaseAdmin().from('conversion_jobs').update({ status: 'failed', error_message: err.message, completed_at: new Date().toISOString() }).eq('id', jobId);
+  const attempts = Number(job?.opts.attempts || 1);
+  const attemptsMade = Number(job?.attemptsMade || 0);
+  if (jobId && attemptsMade >= attempts) {
+    await refundFailedJob(jobId, err.message || 'worker_failed', attemptsMade);
+    console.error('[worker] final failure refunded', { jobId, bullJobId: job?.id });
+  } else if (jobId) {
+    await createSupabaseAdmin().from('conversion_jobs').update({ retry_count: attemptsMade, error_message: err.message }).eq('id', jobId);
+  }
 });
 
 console.log('Convert worker listening for jobs...');

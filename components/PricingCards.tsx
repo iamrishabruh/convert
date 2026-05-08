@@ -2,9 +2,9 @@
 import { createBrowserSupabase } from '@/lib/supabase-browser';
 
 const plans = [
-  { key: 'starter', name: 'Starter', price: '$9/mo', images: '250 images/month', features: ['All core presets', 'ZIP download', 'No Convert watermark'] },
-  { key: 'business', name: 'Business', price: '$29/mo', images: '1,500 images/month', features: ['Brand kit', 'Watermarking', 'Job history', 'Custom filename rules'] },
-  { key: 'pro', name: 'Pro', price: '$79/mo', images: '7,500 images/month', features: ['Large batches', 'Priority processing', 'Multiple workflows later'] }
+  { key: 'starter', name: 'Starter', price: '$9/mo', images: '250 images/month · 50 images/job', features: ['All core presets', 'ZIP download', 'Custom watermarking', 'Convert watermark removed'] },
+  { key: 'business', name: 'Business', price: '$29/mo', images: '1,500 images/month · 100 images/job', features: ['Saved brand kit', 'Custom filename prefix', 'Watermarking', '250 stored jobs'] },
+  { key: 'pro', name: 'Pro', price: '$79/mo', images: '7,500 images/month · 250 images/job', features: ['Priority queue processing', 'Saved brand kit', 'Custom filename prefix', '1,000 stored jobs'] }
 ];
 
 export function PricingCards() {

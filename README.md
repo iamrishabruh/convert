@@ -1,31 +1,106 @@
-# Convert — Vercel Production MVP
+# Convert — business image workflow SaaS
 
-A paid, queued image-conversion SaaS scaffold for business-specific image packs.
+Convert is a paid, queued image workflow app for businesses. It is not a generic image converter: users choose a business preset, upload source photos once, and receive an organized ZIP of platform-ready folders for websites, social media, Google Business, email, listings, watermarked files, before/after collages, and other preset-specific outputs.
 
-## Stack
+Current presets:
 
-- Vercel: Next.js app + API routes
-- Supabase: Auth, Postgres, Storage
-- Stripe: Checkout, Billing Portal, Webhooks
-- Upstash Redis: BullMQ queue backend
-- Render/Railway/Fly: always-on worker
-- Sharp: image transforms
-- Archiver: ZIP generation
+1. Real Estate Listing Pack
+2. Contractor / Before-After Proof Pack
+3. Beauty Content Pack
 
-## Core Flow
+## Architecture
 
-1. User signs up with Supabase Auth.
-2. User selects a preset and uploads images.
-3. `/api/jobs/create` verifies the bearer token, checks plan limits, uploads source files to Supabase Storage, reserves monthly credits, creates a conversion job, and pushes the job to Redis.
-4. Worker consumes the job from BullMQ, processes images with Sharp, creates an organized ZIP, uploads it to Supabase Storage, and marks the job completed.
-5. User polls `/api/jobs/[id]` and downloads a signed ZIP URL.
-6. Stripe Checkout upgrades users; Stripe webhook updates plan and monthly image limits.
+- Vercel hosts the Next.js app and API routes.
+- Supabase handles Auth, Postgres, private Storage, and RLS-protected user data.
+- Stripe handles subscriptions, Checkout, Billing Portal, and signed webhooks.
+- Upstash Redis powers BullMQ.
+- A separate Render/Railway/Fly worker consumes queued jobs.
+- Sharp transforms images.
+- Archiver creates ZIP downloads.
 
-## Local Setup
+## End-to-end user flow
+
+1. A user signs up or logs in with Supabase Auth.
+2. The Supabase trigger creates a `profiles` row with `plan = free` and `monthly_image_limit = 20`.
+3. The user goes to `/app/upload`, chooses a preset, and uploads JPG/PNG/WebP source images.
+4. The browser sends the images and upload fields to `/api/jobs/create` with a Supabase bearer token.
+5. `/api/jobs/create` verifies the token, loads the profile, enforces plan limits/features, uploads source images to private Supabase Storage, creates job/file rows, reserves credits through `reserve_usage`, and queues a BullMQ job with plan priority.
+6. The worker marks the job `processing`, downloads sources, runs Sharp preset transforms, creates optional before/after collages, writes `summary.txt`, zips the output, uploads the ZIP to private Storage, and marks the job `completed`.
+7. The frontend polls `/api/jobs/[id]`.
+8. `/api/jobs/[id]` verifies job ownership and returns a consistent job shape plus a one-hour signed ZIP URL when completed.
+9. Stripe Checkout upgrades users. Stripe webhooks update `profiles.plan`, `monthly_image_limit`, customer/subscription IDs, and `subscription_status`.
+
+## Plans, limits, and features
+
+Plan definitions live in `lib/plans.ts` and are enforced in API routes.
+
+| Plan | Monthly credits | Max images/job | Enforced features |
+| --- | ---: | ---: | --- |
+| Free | 20 | 10 | Convert watermark required, no custom watermark, no custom filename prefix |
+| Starter | 250 | 50 | Custom watermarking, Convert watermark removed |
+| Business | 1,500 | 100 | Saved brand kit, custom filename prefix, larger job history |
+| Pro | 7,500 | 250 | Business features plus highest queue priority |
+
+One uploaded source image = one credit. Generated output files do not consume additional credits.
+
+## Usage tracking and failed-job refunds
+
+`usage_monthly` is the fast aggregate table shown in billing UI. It is updated through auditable database functions:
+
+- `reserve_usage(user_id, month, job_id, amount, limit)` creates one reservation ledger row per job and increments `usage_monthly`.
+- `refund_usage(user_id, month, job_id, amount, reason)` creates one refund ledger row per job and decrements `usage_monthly` without allowing usage to go below zero.
+- `adjust_usage(user_id, month, amount, reason)` supports admin manual adjustments.
+
+`usage_ledger` stores reservations, refunds, and adjustments with `user_id`, `job_id`, `month`, `amount`, `type`, `reason`, and `created_at`. Reservations and refunds are idempotent per `job_id`, so duplicate requests or retries do not double-charge or double-refund.
+
+The worker does not refund transient attempts. If BullMQ exhausts all attempts and the job finally fails, the worker marks the job `failed`, stores the error message/retry count, and calls `refund_usage` for the source image count.
+
+## Queue and worker processing
+
+API routes enqueue jobs on `convert-image-jobs`. BullMQ jobs use retry attempts and exponential backoff. Queue priority is plan-based:
+
+1. Pro
+2. Business
+3. Starter
+4. Free
+
+The worker command is:
+
+```bash
+npm run worker
+```
+
+Worker concurrency is configurable with `WORKER_CONCURRENCY`; lock duration is configurable with `WORKER_LOCK_DURATION_MS`. The worker logs job IDs, BullMQ IDs, failures, and completion duration.
+
+## Stripe behavior
+
+The webhook route verifies the raw body with `STRIPE_WEBHOOK_SECRET` and stores processed event IDs in `stripe_events` for idempotency.
+
+Subscription behavior:
+
+- `active` or `trialing`: plan is mapped from the Stripe price ID.
+- Unknown/missing price ID: safely maps to `free` and logs a warning.
+- `past_due`, `unpaid`, `canceled`, `incomplete_expired`, deleted, or other non-active states: downgrade to `free`.
+- `invoice.payment_failed`: retrieves the subscription when possible and updates the profile status/plan.
+
+## Admin
+
+Set `ADMIN_EMAILS` to a comma-separated allowlist. Admin APIs verify the signed-in Supabase user email against that list.
+
+Admin pages:
+
+- `/admin`
+- `/admin/jobs`
+- `/admin/preset-requests`
+
+Admins can view recent jobs, inspect errors/retries, view preset requests, and update preset request status to `new`, `reviewing`, `planned`, `completed`, or `rejected`.
+
+## Local setup
 
 ```bash
 npm install
 cp .env.example .env.local
+npm run validate:env
 npm run dev
 ```
 
@@ -35,27 +110,38 @@ In another terminal:
 npm run worker
 ```
 
-## Supabase Setup
+Useful checks:
+
+```bash
+npm run typecheck
+npm test
+npm run validate:schema
+```
+
+## Supabase setup
 
 1. Create a Supabase project.
 2. Go to SQL Editor.
 3. Paste and run `supabase/schema.sql`.
-4. Copy your Project URL, publishable key, and secret key into `.env.local`.
+4. Create/verify private Storage buckets from the schema:
+   - `source-images` private, 15 MB file limit, JPG/PNG/WebP.
+   - `output-zips` private, 500 MB file limit, ZIP.
+5. Copy the Project URL, publishable key, and service role key into your env.
 
 Supabase's newer key UI may show:
 
 - Publishable key -> `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-- Secret key -> `SUPABASE_SERVICE_ROLE_KEY`
+- Secret/service key -> `SUPABASE_SERVICE_ROLE_KEY`
 
-## Stripe Setup
+## Stripe setup
 
-Create products/prices:
+Create recurring monthly prices:
 
-- Convert Starter — $9/month
-- Convert Business — $29/month
-- Convert Pro — $79/month
+- Convert Starter — `$9/month`
+- Convert Business — `$29/month`
+- Convert Pro — `$79/month`
 
-Copy the Price IDs into:
+Copy price IDs into:
 
 ```bash
 STRIPE_PRICE_STARTER=
@@ -71,37 +157,54 @@ https://YOUR_DOMAIN/api/stripe/webhook
 
 Subscribe to:
 
-- checkout.session.completed
-- customer.subscription.created
-- customer.subscription.updated
-- customer.subscription.deleted
-- invoice.payment_failed
+- `checkout.session.completed`
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+- `invoice.payment_failed`
 
-Copy the signing secret into:
+Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
 
-```bash
-STRIPE_WEBHOOK_SECRET=
-```
+## Upstash Redis setup
 
-## Redis Setup
-
-Create an Upstash Redis database and copy the Redis URL:
+Create an Upstash Redis database and copy the TLS Redis URL:
 
 ```bash
 REDIS_URL=rediss://default:...
 ```
 
-Use the same URL in Vercel and in your worker host.
+Use the same URL in Vercel and the worker host.
 
-## Vercel Setup
+## Vercel deployment
 
-Add all `.env.example` variables to Vercel Project Settings -> Environment Variables.
+Set these Vercel environment variables:
 
-Deploy from GitHub.
+```bash
+NEXT_PUBLIC_SITE_URL=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+STRIPE_SECRET_KEY=
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_PRICE_STARTER=
+STRIPE_PRICE_BUSINESS=
+STRIPE_PRICE_PRO=
+REDIS_URL=
+ADMIN_EMAILS=
+```
 
-## Worker Setup
+Deploy from GitHub. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose it to browser code.
 
-Deploy the same repo to Render/Railway/Fly as a background worker.
+## Worker deployment
+
+Deploy the same repo to Render, Railway, Fly, or another always-on worker host.
+
+Build/install command:
+
+```bash
+npm install
+```
 
 Start command:
 
@@ -116,20 +219,68 @@ NEXT_PUBLIC_SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=
 REDIS_URL=
 WORKER_CONCURRENCY=2
+WORKER_LOCK_DURATION_MS=600000
 ```
 
-## Limits
+The worker does not need Stripe or browser publishable keys.
 
-- Free: 20 images/month, 10 images/job
-- Starter: 250 images/month, 50 images/job
-- Business: 1500 images/month, 100 images/job
-- Pro: 7500 images/month, 250 images/job
+## Required env vars by environment
 
-One uploaded source image = one credit, regardless of how many output files are generated.
+Local `.env.local`:
 
-## Production Notes
+```bash
+NEXT_PUBLIC_SITE_URL=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+STRIPE_SECRET_KEY=
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_PRICE_STARTER=
+STRIPE_PRICE_BUSINESS=
+STRIPE_PRICE_PRO=
+REDIS_URL=
+ADMIN_EMAILS=
+WORKER_CONCURRENCY=
+WORKER_LOCK_DURATION_MS=
+```
 
-- Keep `SUPABASE_SERVICE_ROLE_KEY` off the frontend.
-- Stripe webhook route uses raw body via `req.text()`.
-- Jobs reserve usage when queued. For a stronger production version, add automatic refunds on failed jobs.
-- For higher volume, move source/output storage to Cloudflare R2 or S3 and add virus scanning/content moderation.
+Vercel:
+
+```bash
+NEXT_PUBLIC_SITE_URL=
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+STRIPE_SECRET_KEY=
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_PRICE_STARTER=
+STRIPE_PRICE_BUSINESS=
+STRIPE_PRICE_PRO=
+REDIS_URL=
+ADMIN_EMAILS=
+```
+
+Worker host:
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+REDIS_URL=
+WORKER_CONCURRENCY=
+WORKER_LOCK_DURATION_MS=
+```
+
+## Security and production notes
+
+- Protected API routes require a Supabase bearer token and never trust `user_id` from request bodies.
+- Signed ZIP URLs are created only after job ownership is verified and expire after one hour.
+- User-facing tables have RLS policies for own-row access; admin APIs use service role plus `ADMIN_EMAILS`.
+- Storage buckets are private.
+- Preset requests can be inserted anonymously, but users can only select their own request rows through RLS.
+- HEIC/HEIF uploads are disabled until the production Sharp/libvips build is verified.
+- ZIP paths are generated from preset definitions and sanitized filenames; user paths are never trusted.
+- Source images are currently retained in private Supabase Storage for audit/debugging and possible reprocessing. Define a retention/deletion policy before high-volume production use.
+- Add virus scanning/content moderation if uploads come from untrusted public traffic at scale.
+- For higher volume or longer retention, consider moving source/output storage to S3/R2 with lifecycle policies.

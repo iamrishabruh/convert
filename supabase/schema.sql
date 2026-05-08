@@ -18,8 +18,12 @@ create table if not exists public.usage_monthly (
   month text not null,
   images_used integer not null default 0,
   created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
   unique(user_id, month)
 );
+
+alter table public.usage_monthly
+  add column if not exists updated_at timestamptz not null default now();
 
 create table if not exists public.conversion_jobs (
   id uuid primary key default gen_random_uuid(),
@@ -28,6 +32,7 @@ create table if not exists public.conversion_jobs (
   status text not null default 'queued',
   source_image_count integer not null default 0,
   output_file_count integer not null default 0,
+  retry_count integer not null default 0,
   business_name text,
   watermark_text text,
   filename_prefix text,
@@ -37,6 +42,21 @@ create table if not exists public.conversion_jobs (
   completed_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.conversion_jobs
+  add column if not exists retry_count integer not null default 0,
+  add column if not exists error_message text,
+  add column if not exists started_at timestamptz,
+  add column if not exists completed_at timestamptz;
+
+do $$
+begin
+  alter table public.conversion_jobs
+    add constraint conversion_jobs_status_check
+    check (status in ('queued', 'processing', 'completed', 'failed', 'cancelled'));
+exception
+  when duplicate_object then null;
+end $$;
 
 create table if not exists public.conversion_job_files (
   id uuid primary key default gen_random_uuid(),
@@ -50,6 +70,28 @@ create table if not exists public.conversion_job_files (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.usage_ledger (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  job_id uuid references public.conversion_jobs(id) on delete set null,
+  month text not null,
+  amount integer not null,
+  type text not null check (type in ('reservation', 'refund', 'adjustment')),
+  reason text,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists usage_ledger_one_reservation_per_job
+  on public.usage_ledger(job_id)
+  where type = 'reservation' and job_id is not null;
+
+create unique index if not exists usage_ledger_one_refund_per_job
+  on public.usage_ledger(job_id)
+  where type = 'refund' and job_id is not null;
+
+create index if not exists usage_ledger_user_month_idx
+  on public.usage_ledger(user_id, month, created_at desc);
+
 create table if not exists public.preset_requests (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users(id) on delete set null,
@@ -62,6 +104,15 @@ create table if not exists public.preset_requests (
   created_at timestamptz not null default now()
 );
 
+do $$
+begin
+  alter table public.preset_requests
+    add constraint preset_requests_status_check
+    check (status in ('new', 'reviewing', 'planned', 'completed', 'rejected'));
+exception
+  when duplicate_object then null;
+end $$;
+
 create table if not exists public.brand_kits (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -73,16 +124,168 @@ create table if not exists public.brand_kits (
   updated_at timestamptz not null default now()
 );
 
+create unique index if not exists brand_kits_one_per_user
+  on public.brand_kits(user_id);
+
+create table if not exists public.stripe_events (
+  event_id text primary key,
+  type text not null,
+  processed_at timestamptz not null default now()
+);
+
+create or replace function public.reserve_usage(
+  p_user_id uuid,
+  p_month text,
+  p_job_id uuid,
+  p_amount integer,
+  p_limit integer default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_current integer;
+  v_new_total integer;
+begin
+  if p_amount <= 0 then
+    raise exception 'Usage reservation amount must be positive';
+  end if;
+
+  insert into public.usage_monthly(user_id, month, images_used)
+  values(p_user_id, p_month, 0)
+  on conflict(user_id, month) do nothing;
+
+  select images_used
+  into v_current
+  from public.usage_monthly
+  where user_id = p_user_id and month = p_month
+  for update;
+
+  if exists (
+    select 1 from public.usage_ledger
+    where job_id = p_job_id and type = 'reservation'
+  ) then
+    return coalesce(v_current, 0);
+  end if;
+
+  if p_limit is not null and coalesce(v_current, 0) + p_amount > p_limit then
+    raise exception 'Monthly image limit exceeded';
+  end if;
+
+  insert into public.usage_ledger(user_id, job_id, month, amount, type, reason)
+  values(p_user_id, p_job_id, p_month, p_amount, 'reservation', 'job_queued');
+
+  update public.usage_monthly
+  set images_used = images_used + p_amount,
+      updated_at = now()
+  where user_id = p_user_id and month = p_month
+  returning images_used into v_new_total;
+
+  return v_new_total;
+end;
+$$;
+
+create or replace function public.refund_usage(
+  p_user_id uuid,
+  p_month text,
+  p_job_id uuid,
+  p_amount integer,
+  p_reason text default 'job_failed'
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_new_total integer;
+begin
+  if p_amount <= 0 then
+    raise exception 'Usage refund amount must be positive';
+  end if;
+
+  insert into public.usage_monthly(user_id, month, images_used)
+  values(p_user_id, p_month, 0)
+  on conflict(user_id, month) do nothing;
+
+  if not exists (
+    select 1 from public.usage_ledger
+    where job_id = p_job_id and type = 'reservation'
+  ) then
+    select images_used into v_new_total
+    from public.usage_monthly
+    where user_id = p_user_id and month = p_month;
+    return coalesce(v_new_total, 0);
+  end if;
+
+  if exists (
+    select 1 from public.usage_ledger
+    where job_id = p_job_id and type = 'refund'
+  ) then
+    select images_used into v_new_total
+    from public.usage_monthly
+    where user_id = p_user_id and month = p_month;
+    return coalesce(v_new_total, 0);
+  end if;
+
+  insert into public.usage_ledger(user_id, job_id, month, amount, type, reason)
+  values(p_user_id, p_job_id, p_month, -abs(p_amount), 'refund', coalesce(p_reason, 'job_failed'));
+
+  update public.usage_monthly
+  set images_used = greatest(0, images_used - abs(p_amount)),
+      updated_at = now()
+  where user_id = p_user_id and month = p_month
+  returning images_used into v_new_total;
+
+  return coalesce(v_new_total, 0);
+end;
+$$;
+
+create or replace function public.adjust_usage(
+  p_user_id uuid,
+  p_month text,
+  p_amount integer,
+  p_reason text
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_new_total integer;
+begin
+  insert into public.usage_monthly(user_id, month, images_used)
+  values(p_user_id, p_month, 0)
+  on conflict(user_id, month) do nothing;
+
+  insert into public.usage_ledger(user_id, month, amount, type, reason)
+  values(p_user_id, p_month, p_amount, 'adjustment', p_reason);
+
+  update public.usage_monthly
+  set images_used = greatest(0, images_used + p_amount),
+      updated_at = now()
+  where user_id = p_user_id and month = p_month
+  returning images_used into v_new_total;
+
+  return coalesce(v_new_total, 0);
+end;
+$$;
+
 create or replace function public.increment_monthly_usage(p_user_id uuid, p_month text, p_amount integer)
 returns void
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
   insert into public.usage_monthly(user_id, month, images_used)
-  values(p_user_id, p_month, p_amount)
+  values(p_user_id, p_month, greatest(0, p_amount))
   on conflict(user_id, month)
-  do update set images_used = public.usage_monthly.images_used + p_amount;
+  do update set images_used = greatest(0, public.usage_monthly.images_used + p_amount),
+                updated_at = now();
 end;
 $$;
 
@@ -106,14 +309,29 @@ for each row execute function public.handle_new_user();
 
 alter table public.profiles enable row level security;
 alter table public.usage_monthly enable row level security;
+alter table public.usage_ledger enable row level security;
 alter table public.conversion_jobs enable row level security;
 alter table public.conversion_job_files enable row level security;
 alter table public.preset_requests enable row level security;
 alter table public.brand_kits enable row level security;
+alter table public.stripe_events enable row level security;
+
+drop policy if exists "profiles_select_own" on public.profiles;
+drop policy if exists "profiles_update_own" on public.profiles;
+drop policy if exists "usage_select_own" on public.usage_monthly;
+drop policy if exists "usage_ledger_select_own" on public.usage_ledger;
+drop policy if exists "jobs_select_own" on public.conversion_jobs;
+drop policy if exists "files_select_own" on public.conversion_job_files;
+drop policy if exists "preset_requests_insert_any" on public.preset_requests;
+drop policy if exists "preset_requests_select_own" on public.preset_requests;
+drop policy if exists "brand_kits_select_own" on public.brand_kits;
+drop policy if exists "brand_kits_insert_own" on public.brand_kits;
+drop policy if exists "brand_kits_update_own" on public.brand_kits;
 
 create policy "profiles_select_own" on public.profiles for select using (auth.uid() = id);
 create policy "profiles_update_own" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
 create policy "usage_select_own" on public.usage_monthly for select using (auth.uid() = user_id);
+create policy "usage_ledger_select_own" on public.usage_ledger for select using (auth.uid() = user_id);
 create policy "jobs_select_own" on public.conversion_jobs for select using (auth.uid() = user_id);
 create policy "files_select_own" on public.conversion_job_files for select using (auth.uid() = user_id);
 create policy "preset_requests_insert_any" on public.preset_requests for insert with check (true);
@@ -123,7 +341,7 @@ create policy "brand_kits_insert_own" on public.brand_kits for insert with check
 create policy "brand_kits_update_own" on public.brand_kits for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('source-images', 'source-images', false, 15728640, array['image/jpeg','image/png','image/webp','image/heic','image/heif'])
+values ('source-images', 'source-images', false, 15728640, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do nothing;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

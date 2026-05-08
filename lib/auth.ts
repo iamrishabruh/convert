@@ -10,3 +10,20 @@ export async function getBearerUser(req: NextRequest) {
   if (error || !data.user) return { user: null, token, error: error?.message || 'Invalid token' };
   return { user: data.user, token, error: null };
 }
+
+export async function requireAdminUser(req: NextRequest) {
+  const result = await getBearerUser(req);
+  if (!result.user) return { ...result, isAdmin: false };
+
+  const adminEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  const email = result.user.email?.toLowerCase();
+
+  if (!email || !adminEmails.includes(email)) {
+    return { ...result, isAdmin: false, error: 'Admin access required' };
+  }
+
+  return { ...result, isAdmin: true, error: null };
+}
