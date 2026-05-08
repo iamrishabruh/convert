@@ -1,0 +1,2 @@
+import Link from 'next/link';
+export default function AppHome(){ return <main className="mx-auto max-w-5xl px-6 py-16"><h1 className="text-4xl font-black">Convert Dashboard</h1><div className="mt-8 grid gap-4 md:grid-cols-3"><Link href="/app/upload" className="card">Create image pack</Link><Link href="/app/jobs" className="card">View jobs</Link><Link href="/app/billing" className="card">Billing</Link></div></main>; }

@@ -1,13 +1,14 @@
 {
-  "name": "convert-paid-queued-mvp",
-  "version": "0.1.0",
+  "name": "convert-vercel-production",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "worker": "tsx worker/convert-worker.ts",
-    "lint": "next lint"
+    "lint": "next lint",
+    "worker": "tsx worker/worker.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@supabase/ssr": "latest",
@@ -20,16 +21,18 @@
     "react-dom": "latest",
     "sharp": "latest",
     "stripe": "latest",
-    "zod": "latest",
-    "dotenv": "latest"
+    "zod": "latest"
   },
   "devDependencies": {
     "@types/archiver": "latest",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
+    "autoprefixer": "latest",
     "eslint": "latest",
     "eslint-config-next": "latest",
+    "postcss": "latest",
+    "tailwindcss": "latest",
     "tsx": "latest",
     "typescript": "latest"
   }

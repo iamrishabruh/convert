@@ -1,2 +1,0 @@
-import Link from 'next/link';
-export default function AppHome(){return <main className="container section"><h1>Convert Dashboard</h1><div className="grid"><Link className="card" href="/app/upload"><h3>Upload images</h3><p>Create a queued conversion job.</p></Link><Link className="card" href="/app/jobs"><h3>Jobs</h3><p>View conversion history and downloads.</p></Link><Link className="card" href="/app/request-preset"><h3>Request preset</h3><p>Ask for a custom workflow.</p></Link></div></main>}
