@@ -1,0 +1,8 @@
+<svg width="500" height="500" viewBox="0 0 500 500" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">Convert logo</title>
+  <desc id="desc">Convert wordmark centered between two minimal corner brackets.</desc>
+  <rect width="500" height="500" fill="#282828"/>
+  <path d="M58 217V341H181" stroke="#F0EEE8" stroke-width="15"/>
+  <path d="M316 159H439V283" stroke="#F0EEE8" stroke-width="15"/>
+  <text x="250" y="270" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="78" font-weight="900" letter-spacing="-6" fill="#F0EEE8">Convert</text>
+</svg>

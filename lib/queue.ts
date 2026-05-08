@@ -1,5 +1,6 @@
 import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
+import { getPlanDefinition, PlanKey } from '@/lib/plans';
 
 export type ConvertJobPayload = { jobId: string };
 
@@ -12,7 +13,7 @@ export function createRedisConnection() {
 
 export function createConvertQueue() {
   const connection = createRedisConnection();
-  return new Queue<ConvertJobPayload>('convert-image-jobs', {
+  return new Queue<ConvertJobPayload, void, string>('convert-image-jobs', {
     connection,
     defaultJobOptions: {
       attempts: 3,
@@ -21,4 +22,8 @@ export function createConvertQueue() {
       removeOnFail: { count: 1000 }
     }
   });
+}
+
+export function queuePriorityForPlan(plan?: PlanKey | string | null) {
+  return getPlanDefinition(plan).queuePriority;
 }

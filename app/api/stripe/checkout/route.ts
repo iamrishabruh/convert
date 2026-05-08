@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { stripe } from '@/lib/stripe';
+import { isStripeConfigured, stripe } from '@/lib/stripe';
 import { getBearerUser } from '@/lib/auth';
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
+import { normalizePlan } from '@/lib/plans';
 
 const priceForPlan: Record<string, string | undefined> = {
   starter: process.env.STRIPE_PRICE_STARTER,
@@ -10,9 +11,12 @@ const priceForPlan: Record<string, string | undefined> = {
 };
 
 export async function POST(req: NextRequest) {
+  if (!isStripeConfigured()) return NextResponse.json({ error: 'Stripe is not configured' }, { status: 500 });
   const { user, error } = await getBearerUser(req);
   if (!user) return NextResponse.json({ error }, { status: 401 });
-  const { plan } = await req.json();
+  const { plan: requestedPlan } = await req.json();
+  const plan = normalizePlan(requestedPlan);
+  if (plan === 'free') return NextResponse.json({ error: 'Choose a paid plan for checkout' }, { status: 400 });
   const price = priceForPlan[plan];
   if (!price) return NextResponse.json({ error: 'Invalid plan' }, { status: 400 });
   const supabase = createSupabaseAdmin();

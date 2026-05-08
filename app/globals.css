@@ -2,10 +2,48 @@
 @config "../tailwind.config.ts";
 
 :root { color-scheme: dark; }
-body { @apply bg-ink text-white antialiased; }
-a { @apply text-white; }
-.input { @apply w-full rounded-xl border border-line bg-panel px-4 py-3 text-white outline-none focus:border-glow; }
-.btn { @apply inline-flex items-center justify-center rounded-xl bg-white px-5 py-3 font-semibold text-ink hover:bg-slate-200 disabled:opacity-50; }
-.btn-secondary { @apply inline-flex items-center justify-center rounded-xl border border-line bg-panel px-5 py-3 font-semibold text-white hover:bg-slate-900; }
-.card { @apply rounded-2xl border border-line bg-panel/80 p-6 shadow-2xl shadow-black/20; }
-.badge { @apply rounded-full border border-line bg-white/5 px-3 py-1 text-xs text-slate-300; }
+* { box-sizing: border-box; }
+html { @apply bg-ink; }
+body {
+  @apply min-h-screen bg-ink text-paper antialiased;
+  background:
+    radial-gradient(circle at 50% -10%, rgba(240, 238, 232, 0.08), transparent 34rem),
+    linear-gradient(180deg, #2b2b2a 0%, #252525 42%, #202020 100%);
+}
+a { @apply text-paper transition-colors duration-200; }
+::selection { @apply bg-paper text-ink; }
+.input {
+  @apply w-full rounded-none border border-line bg-[#242424] px-4 py-3 text-paper outline-none transition duration-200 placeholder:text-muted/60 focus:border-paper focus:bg-[#202020];
+}
+.btn {
+  @apply inline-flex items-center justify-center rounded-none bg-paper px-5 py-3 text-sm font-bold uppercase tracking-[0.18em] text-ink transition duration-200 hover:bg-white disabled:opacity-50;
+}
+.btn-secondary {
+  @apply inline-flex items-center justify-center rounded-none border border-paper/45 bg-transparent px-5 py-3 text-sm font-bold uppercase tracking-[0.18em] text-paper transition duration-200 hover:border-paper hover:bg-paper hover:text-ink;
+}
+.card {
+  @apply rounded-none border border-line bg-[#2f2f2e]/85 p-6 shadow-2xl shadow-black/10 backdrop-blur;
+}
+.badge {
+  @apply inline-flex rounded-none border border-paper/25 bg-paper/5 px-3 py-1 text-[0.68rem] font-bold uppercase tracking-[0.22em] text-muted;
+}
+.eyebrow {
+  @apply text-xs font-bold uppercase tracking-[0.32em] text-muted;
+}
+.page-shell {
+  @apply mx-auto max-w-7xl px-5 py-12 md:px-8 md:py-20;
+}
+.text-slate-200,
+.text-slate-300,
+.text-slate-400,
+.text-slate-500 {
+  color: #B8B4AA !important;
+}
+.bg-slate-800,
+.bg-card\/70 {
+  background-color: rgba(240, 238, 232, 0.06) !important;
+}
+.rounded-xl,
+.rounded-2xl {
+  border-radius: 0 !important;
+}
