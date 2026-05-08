@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { stripe } from '@/lib/stripe';
+import { isStripeConfigured, stripe } from '@/lib/stripe';
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { normalizePlan, planFromStripePrice, PLAN_LIMITS } from '@/lib/plans';
 
@@ -50,7 +50,10 @@ async function forgetStripeEvent(eventId: string) {
 }
 
 async function handlePaymentFailed(invoice: Stripe.Invoice) {
-  const subscriptionId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id;
+  const invoiceWithSubscription = invoice as Stripe.Invoice & { subscription?: string | { id: string } | null };
+  const subscriptionId = typeof invoiceWithSubscription.subscription === 'string'
+    ? invoiceWithSubscription.subscription
+    : invoiceWithSubscription.subscription?.id;
   if (subscriptionId) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId);
     await updateSubscription(subscription);
@@ -65,6 +68,9 @@ async function handlePaymentFailed(invoice: Stripe.Invoice) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isStripeConfigured() || !process.env.STRIPE_WEBHOOK_SECRET) {
+    return NextResponse.json({ error: 'Stripe webhook is not configured' }, { status: 500 });
+  }
   const body = await req.text();
   const signature = req.headers.get('stripe-signature');
   if (!signature) return NextResponse.json({ error: 'Missing signature' }, { status: 400 });

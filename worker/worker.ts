@@ -32,7 +32,7 @@ async function zipFromEntries(entries: { path: string; buffer: Buffer }[]) {
   return streamToBuffer(pass);
 }
 
-async function processJob(bullJob: Job<ConvertJobPayload>) {
+async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
   const jobId = bullJob.data.jobId;
   const supabase = createSupabaseAdmin();
   await supabase
@@ -119,7 +119,7 @@ async function refundFailedJob(jobId: string, reason: string, retryCount: number
 
 const connection = new IORedis(process.env.REDIS_URL!, { maxRetriesPerRequest: null, enableReadyCheck: false });
 
-const worker = new Worker<ConvertJobPayload>('convert-image-jobs', async (job) => {
+const worker = new Worker<ConvertJobPayload, void, string>('convert-image-jobs', async (job) => {
   await processJob(job);
 }, {
   connection,

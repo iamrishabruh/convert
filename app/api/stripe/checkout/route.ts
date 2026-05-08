@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { stripe } from '@/lib/stripe';
+import { isStripeConfigured, stripe } from '@/lib/stripe';
 import { getBearerUser } from '@/lib/auth';
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { normalizePlan } from '@/lib/plans';
@@ -11,6 +11,7 @@ const priceForPlan: Record<string, string | undefined> = {
 };
 
 export async function POST(req: NextRequest) {
+  if (!isStripeConfigured()) return NextResponse.json({ error: 'Stripe is not configured' }, { status: 500 });
   const { user, error } = await getBearerUser(req);
   if (!user) return NextResponse.json({ error }, { status: 401 });
   const { plan: requestedPlan } = await req.json();

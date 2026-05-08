@@ -13,12 +13,11 @@ export function createRedisConnection() {
 
 export function createConvertQueue() {
   const connection = createRedisConnection();
-  return new Queue<ConvertJobPayload>('convert-image-jobs', {
+  return new Queue<ConvertJobPayload, void, string>('convert-image-jobs', {
     connection,
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
-      timeout: 10 * 60 * 1000,
       removeOnComplete: { count: 500 },
       removeOnFail: { count: 1000 }
     }
