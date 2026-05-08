@@ -1,10 +1,42 @@
 'use client';
 import { createBrowserSupabase } from '@/lib/supabase-browser';
 
+// TODO: when adding a new plan tier, add it here AND update lib/plans.ts.
+// TODO: when adding a new free tool with plan-based quotas, add the quota as a feature line here.
 const plans = [
-  { key: 'starter', name: 'Starter', price: '$9/mo', images: '250 images/month · 50 images/job', features: ['All core presets', 'ZIP download', 'Custom watermarking', 'Convert watermark removed'] },
-  { key: 'business', name: 'Business', price: '$29/mo', images: '1,500 images/month · 100 images/job', features: ['Saved brand kit', 'Custom filename prefix', 'Watermarking', '250 stored jobs'] },
-  { key: 'pro', name: 'Pro', price: '$79/mo', images: '7,500 images/month · 250 images/job', features: ['Priority queue processing', 'Saved brand kit', 'Custom filename prefix', '1,000 stored jobs'] }
+  {
+    key: 'starter', name: 'Starter', price: '$9/mo',
+    images: '250 images/month · 50 images/job',
+    features: [
+      'All core presets',
+      'ZIP download',
+      'Custom watermarking',
+      'Convert watermark removed',
+      '500 image resizes/month'
+    ]
+  },
+  {
+    key: 'business', name: 'Business', price: '$29/mo',
+    images: '1,500 images/month · 100 images/job',
+    features: [
+      'Saved brand kit',
+      'Custom filename prefix',
+      'Watermarking',
+      '250 stored jobs',
+      '2,000 image resizes/month'
+    ]
+  },
+  {
+    key: 'pro', name: 'Pro', price: '$79/mo',
+    images: '7,500 images/month · 250 images/job',
+    features: [
+      'Priority queue processing',
+      'Saved brand kit',
+      'Custom filename prefix',
+      '1,000 stored jobs',
+      '5,000 image resizes/month'
+    ]
+  }
 ];
 
 export function PricingCards() {

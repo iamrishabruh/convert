@@ -1,3 +1,31 @@
+-- ============================================================
+-- Convert — Supabase schema
+-- ============================================================
+--
+-- TODO: ADDING A NEW PRESET
+--   Presets are stored as plain text keys in conversion_jobs.preset.
+--   No schema change is required when adding a new preset.
+--   Just add it to lib/presets.ts and follow the checklist there.
+--
+-- TODO: ADDING A NEW FREE TOOL (e.g. a compressor, cropper)
+--   If the tool needs usage tracking beyond Redis rate limits:
+--     1. Either add a new usage table (e.g. tool_usage_monthly) following
+--        the pattern of usage_monthly + usage_ledger below.
+--     2. Or add a column to usage_monthly (e.g. resizes_used) and update
+--        the reserve_usage / refund_usage functions accordingly.
+--     3. Add the new quota field to PlanFeatures in lib/plans.ts.
+--     4. Add RLS policies for any new tables below.
+--
+-- TODO: ADDING A NEW PLAN TIER
+--   1. Add the tier to lib/plans.ts PLANS and PLAN_LIMITS.
+--   2. Add planFromStripePrice() mapping in lib/plans.ts.
+--   3. Add the Stripe price ID to .env.local and Vercel env vars.
+--   4. No schema change needed — plan is stored as text in profiles.plan.
+--   5. If the new plan has a different monthly_image_limit default, update
+--      the handle_new_user() trigger below if it auto-assigns on signup.
+--
+-- ============================================================
+
 create extension if not exists pgcrypto;
 
 create table if not exists public.profiles (
@@ -67,8 +95,14 @@ create table if not exists public.conversion_job_files (
   mime_type text,
   bytes bigint,
   status text not null default 'uploaded',
+  -- 'main'   = standard image (non-paired presets, or legacy rows)
+  -- 'after'  = the processed image in a before/after pair (generates all standard outputs)
+  -- 'before' = the reference image in a before/after pair (used only for collage, no standard outputs)
+  file_role text not null default 'main',
   created_at timestamptz not null default now()
 );
+-- Migration: add file_role to existing deployments
+alter table public.conversion_job_files add column if not exists file_role text not null default 'main';
 
 create table if not exists public.usage_ledger (
   id uuid primary key default gen_random_uuid(),
@@ -289,6 +323,8 @@ begin
 end;
 $$;
 
+-- TODO: if the free plan's default monthly_image_limit changes, update the
+-- values() call below to match PLAN_LIMITS.free in lib/plans.ts.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -340,8 +376,12 @@ create policy "brand_kits_select_own" on public.brand_kits for select using (aut
 create policy "brand_kits_insert_own" on public.brand_kits for insert with check (auth.uid() = user_id);
 create policy "brand_kits_update_own" on public.brand_kits for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- TODO: if HEIC/HEIF support is fully verified in production, add
+-- 'image/heic' and 'image/heif' to the allowed_mime_types arrays below.
+-- The API route (app/api/jobs/create/route.ts) already accepts HEIC —
+-- this bucket policy is a secondary guard.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('source-images', 'source-images', false, 15728640, array['image/jpeg','image/png','image/webp'])
+values ('source-images', 'source-images', false, 15728640, array['image/jpeg','image/png','image/webp','image/heic','image/heif'])
 on conflict (id) do nothing;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

@@ -58,20 +58,43 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   }
 
   return (
-    <form onSubmit={submit} className="card mx-auto max-w-md space-y-4">
-      <p className="eyebrow">{mode === 'login' ? 'Welcome back' : 'Start free'}</p>
-      <h1 className="text-3xl font-black tracking-[-0.06em]">{mode === 'login' ? 'Login' : 'Create account'}</h1>
-      <input className="input" placeholder="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} required />
-      <input className="input" placeholder="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} />
-      <button className="btn w-full" disabled={loading}>{loading ? 'Working...' : mode === 'login' ? 'Login' : 'Sign up'}</button>
-      {message && <p className="text-sm text-red-200">{message}</p>}
-      <p className="text-center text-sm text-slate-400">
-        {mode === 'login' ? (
-          <>No account? <Link href="/signup" className="underline hover:text-paper">Sign up free</Link></>
-        ) : (
-          <>Already have an account? <Link href="/login" className="underline hover:text-paper">Login</Link></>
-        )}
-      </p>
-    </form>
+    <div className="mx-auto max-w-md space-y-5">
+      {mode === 'signup' && (
+        <div className="grid grid-cols-3 gap-px border border-line text-center text-xs">
+          {[['20', 'free credits/mo'], ['7', 'files per upload'], ['1', 'ZIP download']].map(([n, l]) => (
+            <div key={l} className="bg-panel/40 py-3">
+              <p className="text-lg font-black">{n}</p>
+              <p className="text-muted uppercase tracking-wider">{l}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={submit} className="card space-y-4">
+        <div>
+          <p className="eyebrow">{mode === 'login' ? 'Welcome back' : 'Start free'}</p>
+          <h1 className="mt-2 text-3xl font-black tracking-[-0.06em]">
+            {mode === 'login' ? 'Login' : 'Create account'}
+          </h1>
+          {mode === 'signup' && (
+            <p className="mt-1 text-sm text-muted">No credit card required.</p>
+          )}
+        </div>
+
+        <input className="input" placeholder="Email" type="email" value={email} onChange={e => setEmail(e.target.value)} required />
+        <input className="input" placeholder="Password (min 6 chars)" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} />
+        <button className="btn w-full" disabled={loading}>
+          {loading ? 'Working…' : mode === 'login' ? 'Login' : 'Sign up — it\'s free'}
+        </button>
+        {message && <p className="text-sm text-red-200">{message}</p>}
+        <p className="text-center text-sm text-muted">
+          {mode === 'login' ? (
+            <>No account? <Link href="/signup" className="underline hover:text-paper">Sign up free</Link></>
+          ) : (
+            <>Already have an account? <Link href="/login" className="underline hover:text-paper">Login</Link></>
+          )}
+        </p>
+      </form>
+    </div>
   );
 }

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createBrowserSupabase } from '@/lib/supabase-browser';
 
+// TODO: add new presets here when they are added to lib/presets.ts
+// Each entry is [presetKey, displayName] — key must match the key in PRESETS exactly.
 const presetOptions = [
   ['real_estate', 'Real Estate Listing Pack'],
   ['contractors', 'Before/After Proof Pack'],
@@ -19,6 +21,8 @@ type PresetInfo = {
   tip?: string;
 };
 
+// TODO: add a matching entry here for every new preset added to lib/presets.ts.
+// Keys must match PRESETS keys. perImageOutputs must reflect the actual outputs[] array in presets.ts.
 const PRESET_INFO: Record<string, PresetInfo> = {
   real_estate: {
     perImageCount: 7,
@@ -88,8 +92,17 @@ function LockedField({ label, reason, href }: { label: string; reason: string; h
   );
 }
 
+// Presets that use separate Before / After file inputs instead of a generic multi-file input.
+// TODO: add new preset keys here when a new preset has supportsPairing: true in lib/presets.ts
+const PAIRED_PRESETS = new Set(['contractors', 'beauty']);
+
 export function UploadClient() {
+  // Generic multi-file input (real_estate and any non-pairing presets)
   const [files, setFiles] = useState<FileList | null>(null);
+  // Separate before/after inputs (contractors, beauty)
+  const [beforeFile, setBeforeFile] = useState<File | null>(null);
+  const [afterFile,  setAfterFile]  = useState<File | null>(null);
+
   const [preset, setPreset] = useState('real_estate');
   const [businessName, setBusinessName] = useState('');
   const [watermarkText, setWatermarkText] = useState('');
@@ -99,6 +112,8 @@ export function UploadClient() {
   const [message, setMessage] = useState('');
   const [isLimitError, setIsLimitError] = useState(false);
   const [plan, setPlan] = useState<{ key: string; features: PlanFeatures } | null>(null);
+
+  const isPaired = PAIRED_PRESETS.has(preset);
 
   useEffect(() => {
     if (!job || ['completed', 'failed'].includes(job.status)) return;
@@ -133,17 +148,27 @@ export function UploadClient() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!files?.length) return setMessage('Choose at least one image.');
     setLoading(true); setMessage(''); setIsLimitError(false); setJob(null);
+
     const supabase = createBrowserSupabase();
     const { data } = await supabase.auth.getSession();
     if (!data.session) { window.location.href = '/login'; return; }
+
     const form = new FormData();
-    Array.from(files).forEach(f => form.append('images', f));
     form.append('preset', preset);
     form.append('businessName', businessName);
     form.append('watermarkText', watermarkText);
     form.append('filenamePrefix', filenamePrefix || 'convert');
+
+    if (isPaired) {
+      if (!afterFile) { setLoading(false); setMessage('Upload an After image to continue.'); return; }
+      form.append('afterImage', afterFile);
+      if (beforeFile) form.append('beforeImage', beforeFile);
+    } else {
+      if (!files?.length) { setLoading(false); setMessage('Choose at least one image.'); return; }
+      Array.from(files).forEach(f => form.append('images', f));
+    }
+
     const res = await fetch('/api/jobs/create', { method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}` }, body: form });
     const json = await res.json();
     setLoading(false);
@@ -161,12 +186,19 @@ export function UploadClient() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
-      <form onSubmit={submit} className="card space-y-5">
-        <h1 className="text-3xl font-black">Create image pack</h1>
+      <form onSubmit={submit} className="card space-y-0 divide-y divide-line">
 
-        <div>
+        {/* Page title */}
+        <div className="pb-5">
+          <p className="eyebrow">New job</p>
+          <h1 className="mt-2 text-3xl font-black tracking-[-0.05em]">Create image pack</h1>
+          <p className="mt-1 text-sm text-muted">Upload photos → get a ZIP of platform-ready files.</p>
+        </div>
+
+        {/* Step 1 */}
+        <div className="space-y-3 py-5">
+          <p className="text-xs font-bold uppercase tracking-widest text-muted">Step 1 — Choose a preset</p>
           <label className="block">
-            <span className="mb-2 block text-sm text-slate-300">Preset</span>
             <select className="input" value={preset} onChange={e => setPreset(e.target.value)}>
               {presetOptions.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </select>
@@ -205,16 +237,86 @@ export function UploadClient() {
           })()}
         </div>
 
-        <label className="block">
-          <span className="mb-2 block text-sm text-slate-300">Images</span>
-          <input className="input" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" onChange={e => setFiles(e.target.files)} />
-          <span className="mt-1 block text-xs text-slate-500">JPG, PNG, WebP, or HEIC · max 15MB per file</span>
-        </label>
+        {/* Step 2 */}
+        <div className="space-y-4 py-5">
+          <p className="text-xs font-bold uppercase tracking-widest text-muted">Step 2 — Upload images</p>
 
-        <label className="block">
-          <span className="mb-2 block text-sm text-slate-300">Business name</span>
-          <input className="input" value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="Apex Realty" />
-        </label>
+          {isPaired ? (
+            // Before/After paired inputs
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                {/* After image — required, generates all standard outputs */}
+                <div>
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-bold">After image <span className="text-red-400">*</span></span>
+                    <input
+                      className="input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                      onChange={e => setAfterFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  <p className="mt-1 text-xs text-muted">
+                    Required · generates all {PRESET_INFO[preset]?.perImageCount ?? 6} output files
+                  </p>
+                  {afterFile && (
+                    <p className="mt-1 text-xs text-emerald-400">✓ {afterFile.name}</p>
+                  )}
+                </div>
+
+                {/* Before image — optional, used only for the collage */}
+                <div>
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-bold text-muted">Before image <span className="text-muted text-xs font-normal">(optional)</span></span>
+                    <input
+                      className="input"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
+                      onChange={e => setBeforeFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                  <p className="mt-1 text-xs text-muted">
+                    Optional · used only for the Before/After collage
+                  </p>
+                  {beforeFile && (
+                    <p className="mt-1 text-xs text-emerald-400">✓ {beforeFile.name}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Output summary */}
+              <div className="border border-line bg-panel/30 px-4 py-3 text-xs text-muted">
+                {afterFile
+                  ? beforeFile
+                    ? <span>You&apos;ll get <strong className="text-paper">{(PRESET_INFO[preset]?.perImageCount ?? 6) + 1} output files</strong> — {PRESET_INFO[preset]?.perImageCount ?? 6} from your After image + 1 Before/After collage.</span>
+                    : <span>You&apos;ll get <strong className="text-paper">{PRESET_INFO[preset]?.perImageCount ?? 6} output files</strong> from your After image. Add a Before image to also get the collage.</span>
+                  : <span>Add an After image above to see your output count.</span>
+                }
+              </div>
+            </div>
+          ) : (
+            // Standard multi-file input
+            <label className="block">
+              <input className="input" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" onChange={e => setFiles(e.target.files)} />
+              <span className="mt-1.5 block text-xs text-muted">
+                JPG, PNG, WebP, or HEIC · max 15 MB per file
+                {files?.length ? (
+                  <> · <strong className="text-paper">{files.length} file{files.length !== 1 ? 's' : ''} selected</strong>
+                    {PRESET_INFO[preset] && <> → ~{files.length * PRESET_INFO[preset].perImageCount} output files</>}
+                  </>
+                ) : null}
+              </span>
+            </label>
+          )}
+        </div>
+
+        {/* Step 3 */}
+        <div className="space-y-4 py-5">
+          <p className="text-xs font-bold uppercase tracking-widest text-muted">Step 3 — Brand settings</p>
+          <label className="block">
+            <span className="mb-2 block text-sm text-muted">Business name</span>
+            <input className="input" value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="Apex Realty" />
+          </label>
 
         <div className="grid gap-4 md:grid-cols-2">
           {canWatermark ? (
@@ -246,43 +348,68 @@ export function UploadClient() {
           )}
         </div>
 
-        {hasFreeWatermark && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-            Free plan: outputs will include a &ldquo;Converted with Convert&rdquo; watermark. <Link href="/app/billing" className="underline">Upgrade to remove it.</Link>
-          </div>
-        )}
+        </div>{/* end step 3 */}
 
-        <button className="btn w-full" disabled={loading}>
-          {loading ? 'Uploading & queuing...' : 'Generate ZIP'}
-        </button>
+        {/* Notices + submit */}
+        <div className="space-y-4 pt-5">
+          {hasFreeWatermark && (
+            <div className="border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+              Free plan: outputs will include a &ldquo;Convert&rdquo; watermark. <Link href="/app/billing" className="underline">Upgrade to remove it.</Link>
+            </div>
+          )}
 
-        {message && (
-          <div className={`rounded-lg px-4 py-3 text-sm ${isLimitError ? 'border border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border border-red-500/30 bg-red-500/10 text-red-300'}`}>
-            {message}
-            {isLimitError && <> <Link href="/app/billing" className="underline font-medium">Upgrade your plan →</Link></>}
-          </div>
-        )}
+          {message && (
+            <div className={`px-4 py-3 text-sm border ${isLimitError ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-red-500/30 bg-red-500/10 text-red-300'}`}>
+              {message}
+              {isLimitError && <> <Link href="/app/billing" className="underline font-medium">Upgrade your plan →</Link></>}
+            </div>
+          )}
+
+          <button className="btn w-full py-4 text-base" disabled={loading}>
+            {loading ? '⏳ Uploading & queuing…' : '⚡ Generate ZIP'}
+          </button>
+        </div>
       </form>
 
       <aside className="space-y-4">
         <div className="card">
-          <h2 className="text-lg font-bold">Job status</h2>
-          {!job && <p className="mt-3 text-sm text-slate-400">Submit a job to see status here.</p>}
+          <p className="eyebrow mb-3">Your ZIP</p>
+          {!job && (
+            <div className="space-y-3 text-center py-6 border border-dashed border-line">
+              <p className="text-3xl">📦</p>
+              <p className="text-sm font-bold">Nothing queued yet</p>
+              <p className="text-xs text-muted">Complete the form and click &ldquo;Generate ZIP&rdquo; to start.</p>
+            </div>
+          )}
           {job && (
-            <div className="mt-4 space-y-3">
-              <div className="flex items-center gap-2">
+            <div className="space-y-4">
+              <div className={`flex items-center gap-3 border px-4 py-3 ${
+                job.status === 'completed' ? 'border-emerald-500/40 bg-emerald-500/10' :
+                job.status === 'failed'    ? 'border-red-500/40 bg-red-500/10' :
+                                             'border-line bg-panel/40'
+              }`}>
                 <StatusBadge status={job.status} />
-                <span className="text-sm capitalize text-slate-300">{job.status}</span>
+                <div>
+                  <p className="text-sm font-bold capitalize">{job.status}</p>
+                  <p className="text-xs text-muted">Job ID: {job.id.slice(0, 8)}…</p>
+                </div>
               </div>
-              {job.status === 'queued' && <p className="text-sm text-slate-400">Waiting for the worker to pick up your job…</p>}
-              {job.status === 'processing' && <p className="text-sm text-slate-400">Building your output folders and ZIP…</p>}
+
+              {job.status === 'queued' && (
+                <p className="text-sm text-muted">In the queue — will start processing shortly.</p>
+              )}
+              {job.status === 'processing' && (
+                <p className="text-sm text-muted animate-pulse">Building your folders and compressing the ZIP…</p>
+              )}
               {job.error_message && (
-                <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+                <div className="border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
                   {job.error_message}
                 </div>
               )}
               {job.status === 'completed' && job.zip_signed_url && (
-                <a className="btn w-full text-center" href={job.zip_signed_url} download>Download ZIP</a>
+                <a className="btn w-full text-center py-3" href={job.zip_signed_url} download>
+                  ↓ Download ZIP
+                </a>
               )}
               {job.status === 'failed' && (
                 <button className="btn-secondary w-full" onClick={() => setJob(null)}>Try again</button>
@@ -291,10 +418,19 @@ export function UploadClient() {
           )}
         </div>
 
-        <div className="card text-sm text-slate-400 space-y-1">
-          <p className="font-semibold text-slate-200">How credits work</p>
-          <p>1 uploaded source image = 1 credit, regardless of how many output files are generated.</p>
-          <p className="pt-1"><Link href="/app/jobs" className="underline hover:text-paper">View full job history →</Link></p>
+        <div className="card text-sm space-y-1">
+          <p className="font-bold">Credits</p>
+          <p className="text-muted">1 uploaded source image = 1 credit. Output files in the ZIP do not consume extra credits.</p>
+          <p className="pt-2"><Link href="/app/jobs" className="underline hover:text-paper text-muted">View full job history →</Link></p>
+        </div>
+
+        <div className="card text-sm space-y-1">
+          <p className="font-bold">File requirements</p>
+          <ul className="space-y-1 text-muted mt-1">
+            <li>· JPG, PNG, WebP, or HEIC</li>
+            <li>· Max 15 MB per file</li>
+            <li>· At least 1080 px wide recommended</li>
+          </ul>
         </div>
       </aside>
     </div>

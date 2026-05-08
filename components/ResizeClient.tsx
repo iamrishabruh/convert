@@ -1,6 +1,7 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
+import { createBrowserSupabase } from '@/lib/supabase-browser';
 
 const PRESETS = [
   { group: 'Social',        label: 'Instagram Square',    w: 1080, h: 1080 },
@@ -35,6 +36,13 @@ function fmtBytes(b: number) {
   return `${(b / 1024 / 1024).toFixed(2)} MB`;
 }
 
+type UserQuota = {
+  plan: string;
+  limitType: 'monthly' | 'hourly';
+  limit: number;
+  accessToken: string | null;
+};
+
 export function ResizeClient() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -49,7 +57,29 @@ export function ResizeClient() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [limitType, setLimitType] = useState<'monthly' | 'hourly'>('hourly');
   const [lastOutput, setLastOutput] = useState<{ name: string; size: string } | null>(null);
+  const [quota, setQuota] = useState<UserQuota | null>(null);
+
+  useEffect(() => {
+    async function loadQuota() {
+      const supabase = createBrowserSupabase();
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) return;
+      const { data: profile } = await supabase.from('profiles').select('plan').single();
+      const plan = profile?.plan || 'free';
+      // Determine limit type and value — mirrors logic in /api/tools/resize/route.ts
+      const MONTHLY_LIMITS: Record<string, number> = { starter: 500, business: 2000, pro: 5000 };
+      const monthly = MONTHLY_LIMITS[plan];
+      setQuota({
+        plan,
+        limitType: monthly ? 'monthly' : 'hourly',
+        limit: monthly ?? 30,
+        accessToken: data.session.access_token
+      });
+    }
+    loadQuota();
+  }, []);
 
   async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -110,10 +140,15 @@ export function ResizeClient() {
     form.append('quality', String(quality));
     form.append('fit', fit);
 
+    const reqHeaders: Record<string, string> = {};
+    if (quota?.accessToken) reqHeaders['authorization'] = `Bearer ${quota.accessToken}`;
+
     try {
-      const res = await fetch('/api/tools/resize', { method: 'POST', body: form });
-      const rem = res.headers.get('X-RateLimit-Remaining');
+      const res = await fetch('/api/tools/resize', { method: 'POST', headers: reqHeaders, body: form });
+      const rem  = res.headers.get('X-RateLimit-Remaining');
+      const type = res.headers.get('X-RateLimit-Type') as 'monthly' | 'hourly' | null;
       if (rem !== null) setRemaining(Number(rem));
+      if (type) setLimitType(type);
 
       if (!res.ok) {
         const json = await res.json();
@@ -274,7 +309,15 @@ export function ResizeClient() {
             </button>
 
             {remaining !== null && (
-              <p className="text-center text-xs text-slate-500">{remaining} free resizes remaining this hour</p>
+              <p className="text-center text-xs text-slate-500">
+                {remaining} {limitType === 'monthly' ? 'resizes remaining this month' : 'free resizes remaining this hour'}
+              </p>
+            )}
+            {quota && quota.limitType === 'hourly' && (
+              <p className="text-center text-xs text-slate-600">
+                Free plan: {quota.limit}/hour.{' '}
+                <Link href="/app/billing" className="text-emerald-400 underline">Upgrade for monthly quota.</Link>
+              </p>
             )}
 
             {error && (

@@ -3,13 +3,16 @@ config({ path: '.env.local' });
 
 import { Job, UnrecoverableError, Worker } from 'bullmq';
 import IORedis from 'ioredis';
-import archiver from 'archiver';
+import _archiverImport from 'archiver';
+// tsx/esbuild ESM interop may or may not unwrap the .default — handle both
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const archiver: typeof _archiverImport = ((_archiverImport as any).default ?? _archiverImport) as typeof _archiverImport;
 import { PassThrough } from 'stream';
 import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { getPreset } from '@/lib/presets';
 import { ConvertJobPayload } from '@/lib/queue';
 import { currentMonthKey } from '@/lib/plans';
-import { createSideBySide, extForFormat, transformImage, validateImageBuffer } from './image';
+import { createSideBySide, extForFormat, transformImage, validateImageBuffer, WatermarkOptions } from './image';
 
 function slug(input: string) { return input.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'image'; }
 function safeOriginalName(input: string, fallbackExt = 'jpg') {
@@ -55,7 +58,15 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
 
   const entries: { path: string; buffer: Buffer }[] = [];
   let outputCount = 0;
-  const sourceBuffers: { name: string; buffer: Buffer }[] = [];
+
+  // Build watermark options from the job's stored watermark_text:
+  //   'Converted with Convert'  → free plan → Convert logo badge on EVERY output
+  //   any other non-empty text  → paid plan → text badge on spec.watermark outputs only
+  //   empty / null              → paid plan, no watermark
+  const wmOptions: WatermarkOptions =
+    job.watermark_text === 'Converted with Convert'
+      ? { type: 'logo' }
+      : (job.watermark_text ? { type: 'text', text: job.watermark_text } : undefined);
 
   // Pre-flight: download and validate all source images before generating any outputs.
   // Fail immediately (UnrecoverableError) on bad image data — retrying won't help.
@@ -73,15 +84,27 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
     downloadedFiles.push({ file, buffer });
   }
 
-  // All images validated — now generate outputs.
-  for (const { file, buffer } of downloadedFiles) {
-    sourceBuffers.push({ name: file.original_filename, buffer });
+  // Split files by role: 'before' files are only used for collages, not standard outputs.
+  // 'after' and 'main' files both get the full set of standard outputs.
+  // (Legacy jobs with no file_role column store 'main' as the default.)
+  const byRole = {
+    before: downloadedFiles.filter(d => d.file.file_role === 'before'),
+    after:  downloadedFiles.filter(d => d.file.file_role === 'after'),
+    main:   downloadedFiles.filter(d => !d.file.file_role || d.file.file_role === 'main'),
+  };
+
+  // Files that get the full standard output set
+  const toProcess = [...byRole.main, ...byRole.after];
+
+  // All images validated — now generate standard outputs for 'main' and 'after' files.
+  for (const { file, buffer } of toProcess) {
     const base = `${job.filename_prefix || 'convert'}-${slug(file.original_filename)}`;
+    // Store the original regardless of role
     entries.push({ path: `originals/${safeOriginalName(file.original_filename)}`, buffer });
     for (const spec of preset.outputs) {
       let out: Buffer;
       try {
-        out = await transformImage(buffer, spec, job.watermark_text || job.business_name || '');
+        out = await transformImage(buffer, spec, wmOptions);
       } catch (transformErr) {
         const msg = transformErr instanceof Error ? transformErr.message : String(transformErr);
         throw new UnrecoverableError(`Failed to generate "${spec.suffix}" output for "${file.original_filename}": ${msg}`);
@@ -92,11 +115,37 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
     }
   }
 
-  if (preset.supportsPairing && sourceBuffers.length >= 2) {
-    for (let i = 0; i + 1 < sourceBuffers.length; i += 2) {
-      const collage = await createSideBySide(sourceBuffers[i].buffer, sourceBuffers[i+1].buffer, job.business_name || 'Before / After', job.watermark_text || '');
-      entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${i/2 + 1}.jpg`, buffer: collage });
+  // Store before-image originals (no standard outputs generated from them)
+  for (const { file, buffer } of byRole.before) {
+    entries.push({ path: `originals/before-${safeOriginalName(file.original_filename)}`, buffer });
+  }
+
+  // Generate before/after collages
+  if (preset.supportsPairing) {
+    // New-style: explicit before/after roles
+    const pairCount = Math.min(byRole.before.length, byRole.after.length);
+    for (let i = 0; i < pairCount; i++) {
+      const collage = await createSideBySide(
+        byRole.before[i].buffer,
+        byRole.after[i].buffer,
+        job.business_name || 'Before / After',
+        wmOptions?.type === 'text' ? wmOptions.text : undefined,
+      );
+      entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${i + 1}.jpg`, buffer: collage });
       outputCount++;
+    }
+    // Legacy: if all files are 'main' with no explicit roles, pair them up in order
+    if (byRole.before.length === 0 && byRole.main.length >= 2) {
+      for (let i = 0; i + 1 < byRole.main.length; i += 2) {
+        const collage = await createSideBySide(
+          byRole.main[i].buffer,
+          byRole.main[i + 1].buffer,
+          job.business_name || 'Before / After',
+          wmOptions?.type === 'text' ? wmOptions.text : undefined,
+        );
+        entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${Math.floor(i / 2) + 1}.jpg`, buffer: collage });
+        outputCount++;
+      }
     }
   }
 
@@ -147,7 +196,11 @@ const worker = new Worker<ConvertJobPayload, void, string>('convert-image-jobs',
 }, {
   connection,
   concurrency: Number(process.env.WORKER_CONCURRENCY || 2),
-  lockDuration: Number(process.env.WORKER_LOCK_DURATION_MS || 10 * 60 * 1000)
+  lockDuration: Number(process.env.WORKER_LOCK_DURATION_MS || 10 * 60 * 1000),
+  // Reduce idle Redis polling to save Upstash commands
+  stalledInterval: 60_000,      // check for stalled jobs every 60s (default: 30s)
+  maxStalledCount: 2,           // max stalled retries before marking failed
+  drainDelay: 10,               // ms between polling when queue is empty (default: 5)
 });
 
 worker.on('completed', (job) => {

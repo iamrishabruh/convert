@@ -43,12 +43,36 @@ export async function POST(req: NextRequest) {
   const preset = getPreset(presetKey);
   if (!preset) return NextResponse.json({ error: 'Invalid preset' }, { status: 400 });
 
-  const images = form.getAll('images').filter((v): v is File => v instanceof File);
-  if (!images.length) return NextResponse.json({ error: 'Upload at least one image' }, { status: 400 });
-  for (const f of images) {
-    if (!ACCEPTED.has(f.type)) return NextResponse.json({ error: `Unsupported file type: "${f.name}" (${f.type || 'unknown'}). Use JPG, PNG, WebP, or HEIC.` }, { status: 400 });
-    if (f.size > MAX_FILE_BYTES) return NextResponse.json({ error: `"${f.name}" is over 15MB. Compress or resize it before uploading.` }, { status: 400 });
+  // Collect files with their roles.
+  // Paired presets (contractors, beauty) use 'afterImage' + optional 'beforeImage'.
+  // All other presets use generic 'images'.
+  type FileRole = 'main' | 'before' | 'after';
+  type FileWithRole = { file: File; role: FileRole };
+  let filesWithRoles: FileWithRole[];
+
+  if (preset.supportsPairing) {
+    const afterImages  = form.getAll('afterImage').filter((v): v is File => v instanceof File);
+    const beforeImages = form.getAll('beforeImage').filter((v): v is File => v instanceof File);
+    if (!afterImages.length) return NextResponse.json({ error: 'Upload at least one After image.' }, { status: 400 });
+    filesWithRoles = [
+      ...afterImages.map(f  => ({ file: f,  role: 'after'  as FileRole })),
+      ...beforeImages.map(f => ({ file: f,  role: 'before' as FileRole })),
+    ];
+  } else {
+    const images = form.getAll('images').filter((v): v is File => v instanceof File);
+    if (!images.length) return NextResponse.json({ error: 'Upload at least one image.' }, { status: 400 });
+    filesWithRoles = images.map(f => ({ file: f, role: 'main' as FileRole }));
   }
+
+  for (const { file } of filesWithRoles) {
+    if (!ACCEPTED.has(file.type)) return NextResponse.json({ error: `Unsupported file type: "${file.name}" (${file.type || 'unknown'}). Use JPG, PNG, WebP, or HEIC.` }, { status: 400 });
+    if (file.size > MAX_FILE_BYTES) return NextResponse.json({ error: `"${file.name}" is over 15MB. Compress or resize it before uploading.` }, { status: 400 });
+  }
+
+  // Credits are charged only for 'after' and 'main' files (the ones that generate outputs).
+  // 'before' files are only used as collage source — no credit charged for them.
+  const creditFiles = filesWithRoles.filter(f => f.role !== 'before');
+  const images = creditFiles.map(f => f.file); // alias for downstream limit checks
 
   const supabase = createSupabaseAdmin();
   let { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
@@ -98,7 +122,7 @@ export async function POST(req: NextRequest) {
 
   const fileRows = [];
   const uploadedPaths: string[] = [];
-  for (const file of images) {
+  for (const { file, role } of filesWithRoles) {
     const ext = extensionForFile(file);
     const safeName = sanitizeSlug(file.name, 'image');
     const path = `${user.id}/${jobId}/sources/${randomUUID()}-${safeName}.${ext}`;
@@ -110,7 +134,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: uploadError.message }, { status: 500 });
     }
     uploadedPaths.push(path);
-    fileRows.push({ job_id: jobId, user_id: user.id, original_filename: file.name, source_path: path, mime_type: file.type, bytes: file.size, status: 'uploaded' });
+    fileRows.push({ job_id: jobId, user_id: user.id, original_filename: file.name, source_path: path, mime_type: file.type, bytes: file.size, status: 'uploaded', file_role: role });
   }
 
   const { error: jobError } = await supabase.from('conversion_jobs').insert({
@@ -118,7 +142,7 @@ export async function POST(req: NextRequest) {
     user_id: user.id,
     preset: presetKey,
     status: 'queued',
-    source_image_count: images.length,
+    source_image_count: creditFiles.length,
     output_file_count: 0,
     business_name: businessName,
     watermark_text: watermarkText,
@@ -143,7 +167,7 @@ export async function POST(req: NextRequest) {
     p_user_id: user.id,
     p_month: month,
     p_job_id: jobId,
-    p_amount: images.length,
+    p_amount: creditFiles.length,
     p_limit: plan.monthlyImages
   });
   if (reserveError) {
@@ -160,7 +184,7 @@ export async function POST(req: NextRequest) {
   } catch (queueError) {
     const message = queueError instanceof Error ? queueError.message : 'Queue add failed';
     await supabase.from('conversion_jobs').update({ status: 'failed', error_message: message, completed_at: new Date().toISOString() }).eq('id', jobId);
-    await supabase.rpc('refund_usage', { p_user_id: user.id, p_month: month, p_job_id: jobId, p_amount: images.length, p_reason: 'queue_add_failed' });
+    await supabase.rpc('refund_usage', { p_user_id: user.id, p_month: month, p_job_id: jobId, p_amount: creditFiles.length, p_reason: 'queue_add_failed' });
     await cleanupSourceUploads(supabase, uploadedPaths);
     console.error('[jobs.create] queue add failed', { jobId, userId: user.id, error: message });
     return NextResponse.json({ error: 'Unable to queue this job. Credits were released; please retry.' }, { status: 503 });
@@ -168,7 +192,7 @@ export async function POST(req: NextRequest) {
     await queue.close();
   }
 
-  console.log('[jobs.create] queued', { jobId, userId: user.id, plan: plan.key, images: images.length });
+  console.log('[jobs.create] queued', { jobId, userId: user.id, plan: plan.key, creditImages: creditFiles.length, totalFiles: filesWithRoles.length });
 
   return NextResponse.json({ job: { id: jobId, status: 'queued' } });
 }

@@ -9,6 +9,12 @@ export type PlanFeatures = {
   requestPreset: boolean;
   multipleBrandKits: boolean;
   convertWatermarkRequired: boolean;
+  /**
+   * Monthly resize quota for the free image-resize tool (/tools/resize).
+   * -1 = falls back to IP-based hourly limit (30/hour) instead of a monthly counter.
+   * TODO: when adding new free tools, add a matching quota field here per plan.
+   */
+  monthlyResizes: number;
 };
 
 export type PlanDefinition = {
@@ -20,6 +26,13 @@ export type PlanDefinition = {
   features: PlanFeatures;
 };
 
+// TODO: when adding a new plan tier, add it here AND update:
+//   - PLAN_LIMITS below
+//   - planFromStripePrice() below
+//   - The Stripe product/price in your Stripe dashboard
+//   - STRIPE_PRICE_<PLAN> in .env.local / Vercel env vars
+//   - PricingCards component (components/PricingCards.tsx)
+//   - supabase/schema.sql handle_new_user() default values (if free plan limits change)
 export const PLANS: Record<PlanKey, PlanDefinition> = {
   free: {
     key: 'free',
@@ -35,7 +48,8 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       maxStoredJobs: 10,
       requestPreset: true,
       multipleBrandKits: false,
-      convertWatermarkRequired: true
+      convertWatermarkRequired: true,
+      monthlyResizes: -1     // uses IP-based 30/hour limit
     }
   },
   starter: {
@@ -52,7 +66,8 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       maxStoredJobs: 50,
       requestPreset: true,
       multipleBrandKits: false,
-      convertWatermarkRequired: false
+      convertWatermarkRequired: false,
+      monthlyResizes: 500
     }
   },
   business: {
@@ -69,7 +84,8 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       maxStoredJobs: 250,
       requestPreset: true,
       multipleBrandKits: false,
-      convertWatermarkRequired: false
+      convertWatermarkRequired: false,
+      monthlyResizes: 2000
     }
   },
   pro: {
@@ -86,16 +102,17 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       maxStoredJobs: 1000,
       requestPreset: true,
       multipleBrandKits: true,
-      convertWatermarkRequired: false
+      convertWatermarkRequired: false,
+      monthlyResizes: 5000
     }
   }
 };
 
 export const PLAN_LIMITS: Record<PlanKey, { monthlyImages: number; maxImagesPerJob: number }> = {
-  free: { monthlyImages: PLANS.free.monthlyImages, maxImagesPerJob: PLANS.free.maxImagesPerJob },
-  starter: { monthlyImages: PLANS.starter.monthlyImages, maxImagesPerJob: PLANS.starter.maxImagesPerJob },
+  free:     { monthlyImages: PLANS.free.monthlyImages,     maxImagesPerJob: PLANS.free.maxImagesPerJob },
+  starter:  { monthlyImages: PLANS.starter.monthlyImages,  maxImagesPerJob: PLANS.starter.maxImagesPerJob },
   business: { monthlyImages: PLANS.business.monthlyImages, maxImagesPerJob: PLANS.business.maxImagesPerJob },
-  pro: { monthlyImages: PLANS.pro.monthlyImages, maxImagesPerJob: PLANS.pro.maxImagesPerJob }
+  pro:      { monthlyImages: PLANS.pro.monthlyImages,       maxImagesPerJob: PLANS.pro.maxImagesPerJob }
 };
 
 export function normalizePlan(plan?: string | null): PlanKey {
@@ -107,11 +124,12 @@ export function getPlanDefinition(plan?: string | null) {
   return PLANS[normalizePlan(plan)];
 }
 
+// TODO: when adding a new Stripe price, add its mapping here.
 export function planFromStripePrice(priceId?: string | null): PlanKey {
   if (!priceId) return 'free';
-  if (priceId === process.env.STRIPE_PRICE_STARTER) return 'starter';
+  if (priceId === process.env.STRIPE_PRICE_STARTER)  return 'starter';
   if (priceId === process.env.STRIPE_PRICE_BUSINESS) return 'business';
-  if (priceId === process.env.STRIPE_PRICE_PRO) return 'pro';
+  if (priceId === process.env.STRIPE_PRICE_PRO)      return 'pro';
   return 'free';
 }
 

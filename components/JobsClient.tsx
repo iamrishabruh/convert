@@ -15,6 +15,7 @@ type Job = {
   error_message?: string | null;
 };
 
+// TODO: add a label here for every new preset added to lib/presets.ts.
 const PRESET_LABELS: Record<string, string> = {
   real_estate: 'Real Estate Listing Pack',
   contractors: 'Before/After Proof Pack',
