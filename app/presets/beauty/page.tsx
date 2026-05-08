@@ -9,10 +9,10 @@ const data = {
 export default function PresetPage() {
   const [title, desc] = data['beauty'];
   return (
-    <main className="mx-auto max-w-5xl px-6 py-20">
+    <main className="page-shell max-w-5xl">
       <div className="badge mb-5">Preset workflow</div>
-      <h1 className="text-5xl font-black">{title}</h1>
-      <p className="mt-6 max-w-3xl text-xl leading-8 text-slate-300">{desc}</p>
+      <h1 className="text-5xl font-black tracking-[-0.07em] md:text-6xl">{title}</h1>
+      <p className="mt-6 max-w-3xl text-xl leading-8 text-muted">{desc}</p>
       <div className="mt-10 grid gap-4 md:grid-cols-2">
         {['Resize and crop', 'Compress outputs', 'Organized ZIP folders', 'Watermark and filename rules', 'Monthly usage limits', 'Custom preset request'].map((x) => <div key={x} className="card">✓ {x}</div>)}
       </div>

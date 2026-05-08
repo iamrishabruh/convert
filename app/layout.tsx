@@ -4,7 +4,10 @@ import { Navbar } from '@/components/Navbar';
 
 export const metadata: Metadata = {
   title: 'Convert — Business Image Packs',
-  description: 'Upload once. Generate platform-ready image packs for real estate, contractors, beauty businesses, and more.'
+  description: 'Upload once. Generate platform-ready image packs for real estate, contractors, beauty businesses, and more.',
+  icons: {
+    icon: '/convert-logo.svg'
+  }
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -5,10 +5,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: '#070A12',
-        panel: '#0E1323',
-        line: '#20283F',
-        glow: '#7C5CFF'
+        ink: '#282828',
+        panel: '#30302F',
+        line: '#464540',
+        glow: '#F0EEE8',
+        paper: '#F0EEE8',
+        muted: '#B8B4AA'
       }
     }
   },

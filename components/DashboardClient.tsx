@@ -24,11 +24,12 @@ export function DashboardClient() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-16">
+    <main className="page-shell max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-black">Convert Dashboard</h1>
-          <p className="mt-3 max-w-2xl text-slate-300">Convert turns one upload into preset folders for listings, social, Google Business, email, watermarked assets, and before/after proof packs.</p>
+          <p className="eyebrow">Platform</p>
+          <h1 className="mt-3 text-4xl font-black tracking-[-0.06em]">Convert Dashboard</h1>
+          <p className="mt-3 max-w-2xl text-muted">Convert turns one upload into preset folders for listings, social, Google Business, email, watermarked assets, and before/after proof packs.</p>
         </div>
         {profile && <div className="rounded-full border border-line px-4 py-2 text-sm">Plan: <b className="capitalize">{profile.plan}</b> · {usage}/{profile.monthly_image_limit} credits</div>}
       </div>
@@ -38,7 +39,7 @@ export function DashboardClient() {
         <Link href="/app/brand-kit" className="card">Brand kit</Link>
         <Link href="/app/billing" className="card">Billing</Link>
       </div>
-      <div className="mt-6 rounded-xl border border-line bg-card/70 p-4 text-sm text-slate-300">1 uploaded source image = 1 credit. Generated output files do not consume additional credits.</div>
+      <div className="mt-6 border border-line bg-paper/5 p-4 text-sm text-muted">1 uploaded source image = 1 credit. Generated output files do not consume additional credits.</div>
     </main>
   );
 }
