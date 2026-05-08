@@ -24,6 +24,7 @@
     "zod": "latest"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "latest",
     "@types/archiver": "latest",
     "@types/node": "latest",
     "@types/react": "latest",
