@@ -10,7 +10,19 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+// Map of filename extension → canonical MIME. Used as a fallback when
+// file.type is empty/unknown — happens often with HEIC photos picked from
+// the iOS camera roll, where Safari hands us a File with type === ''.
+const EXT_TO_MIME: Record<string, string> = {
+  jpg:  'image/jpeg',
+  jpeg: 'image/jpeg',
+  png:  'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+};
 
 function sanitizeSlug(input: string, fallback: string) {
   return input
@@ -21,10 +33,23 @@ function sanitizeSlug(input: string, fallback: string) {
     .slice(0, 80) || fallback;
 }
 
+/**
+ * Returns the canonical MIME type for an uploaded file.
+ *  1. If file.type is already a recognised image MIME, use it.
+ *  2. Otherwise, infer from the filename extension (iOS Safari fallback).
+ *  3. Returns null if neither matches — caller should reject the file.
+ */
+function resolveMimeType(file: File): string | null {
+  if (file.type && ACCEPTED.has(file.type)) return file.type;
+  const ext = file.name.toLowerCase().split('.').pop() || '';
+  return EXT_TO_MIME[ext] ?? null;
+}
+
 function extensionForFile(file: File) {
-  if (file.type === 'image/png') return 'png';
-  if (file.type === 'image/webp') return 'webp';
-  if (file.type === 'image/heic' || file.type === 'image/heif') return 'heic';
+  const mime = resolveMimeType(file);
+  if (mime === 'image/png')  return 'png';
+  if (mime === 'image/webp') return 'webp';
+  if (mime === 'image/heic' || mime === 'image/heif') return 'heic';
   return 'jpg';
 }
 
@@ -65,8 +90,14 @@ export async function POST(req: NextRequest) {
   }
 
   for (const { file } of filesWithRoles) {
-    if (!ACCEPTED.has(file.type)) return NextResponse.json({ error: `Unsupported file type: "${file.name}" (${file.type || 'unknown'}). Use JPG, PNG, WebP, or HEIC.` }, { status: 400 });
-    if (file.size > MAX_FILE_BYTES) return NextResponse.json({ error: `"${file.name}" is over 15MB. Compress or resize it before uploading.` }, { status: 400 });
+    const mime = resolveMimeType(file);
+    if (!mime) {
+      return NextResponse.json({ error: `Unsupported file type: "${file.name}" (${file.type || 'unknown extension'}). Use JPG, PNG, WebP, or HEIC.` }, { status: 400 });
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      const sizeMB = (file.size / 1024 / 1024).toFixed(1);
+      return NextResponse.json({ error: `"${file.name}" is ${sizeMB} MB — max is 25 MB. Compress or resize it before uploading.` }, { status: 400 });
+    }
   }
 
   // Credits are charged only for 'after' and 'main' files (the ones that generate outputs).
@@ -119,17 +150,21 @@ export async function POST(req: NextRequest) {
   const uploadedPaths: string[] = [];
   for (const { file, role } of filesWithRoles) {
     const ext = extensionForFile(file);
+    // Resolve once and reuse for both Supabase contentType and the DB row,
+    // so HEIC files arriving with an empty file.type from iOS are stored
+    // with their real MIME (image/heic) — matters for the worker pipeline.
+    const resolvedMime = resolveMimeType(file) ?? 'application/octet-stream';
     const safeName = sanitizeSlug(file.name, 'image');
     const path = `${user.id}/${jobId}/sources/${randomUUID()}-${safeName}.${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
-    const { error: uploadError } = await supabase.storage.from('source-images').upload(path, buffer, { contentType: file.type, upsert: false });
+    const { error: uploadError } = await supabase.storage.from('source-images').upload(path, buffer, { contentType: resolvedMime, upsert: false });
     if (uploadError) {
       await cleanupSourceUploads(supabase, uploadedPaths);
       console.error('[jobs.create] upload failed', { jobId, userId: user.id, error: uploadError.message });
       return NextResponse.json({ error: uploadError.message }, { status: 500 });
     }
     uploadedPaths.push(path);
-    fileRows.push({ job_id: jobId, user_id: user.id, original_filename: file.name, source_path: path, mime_type: file.type, bytes: file.size, status: 'uploaded', file_role: role });
+    fileRows.push({ job_id: jobId, user_id: user.id, original_filename: file.name, source_path: path, mime_type: resolvedMime, bytes: file.size, status: 'uploaded', file_role: role });
   }
 
   const { error: jobError } = await supabase.from('conversion_jobs').insert({

@@ -27,7 +27,10 @@ export type SimpleToolConfig = {
   acceptHint?: string;
 };
 
-const ACCEPT = 'image/jpeg,image/jpg,image/png,image/webp,image/heic,image/heif,image/gif,image/tiff,.heic,.heif';
+// iOS-safe accept attribute. Narrow MIME lists cause iOS Safari to hide HEIC
+// photos from the picker; image/* + explicit HEIC extensions makes every
+// camera-roll photo selectable.
+const ACCEPT = 'image/*,.heic,.heif,.HEIC,.HEIF';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 function fmtBytes(b: number) {

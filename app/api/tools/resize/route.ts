@@ -19,6 +19,21 @@ const ACCEPTED = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/webp',
   'image/heic', 'image/heif', 'image/gif', 'image/tiff'
 ]);
+// iOS Safari frequently uploads HEIC photos with file.type === ''.
+// Fall back to filename extension in that case rather than rejecting.
+const EXT_TO_MIME: Record<string, string> = {
+  jpg:  'image/jpeg', jpeg: 'image/jpeg',
+  png:  'image/png',
+  webp: 'image/webp',
+  heic: 'image/heic', heif: 'image/heif',
+  gif:  'image/gif',
+  tif:  'image/tiff', tiff: 'image/tiff',
+};
+function isAcceptedFile(f: File): boolean {
+  if (f.type && ACCEPTED.has(f.type)) return true;
+  const ext = f.name.toLowerCase().split('.').pop() || '';
+  return ext in EXT_TO_MIME;
+}
 
 function getIp(req: NextRequest): string {
   return (
@@ -115,7 +130,7 @@ export async function POST(req: NextRequest) {
 
   const file = form.get('image');
   if (!(file instanceof File)) return NextResponse.json({ error: 'No image uploaded.' }, { status: 400 });
-  if (!ACCEPTED.has(file.type)) return NextResponse.json({ error: `Unsupported format: ${file.type || 'unknown'}. Use JPG, PNG, WebP, HEIC, GIF, or TIFF.` }, { status: 400 });
+  if (!isAcceptedFile(file)) return NextResponse.json({ error: `Unsupported format: ${file.type || 'unknown extension'}. Use JPG, PNG, WebP, HEIC, GIF, or TIFF.` }, { status: 400 });
   if (file.size > MAX_INPUT_BYTES) return NextResponse.json({ error: `File too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max 20MB.` }, { status: 400 });
 
   const rawW   = Number(form.get('width'));

@@ -25,6 +25,7 @@
     "react-dom": "latest",
     "sharp": "latest",
     "stripe": "latest",
+    "tsx": "latest",
     "zod": "latest"
   },
   "devDependencies": {
@@ -38,7 +39,6 @@
     "eslint-config-next": "latest",
     "postcss": "latest",
     "tailwindcss": "latest",
-    "tsx": "latest",
     "typescript": "latest"
   }
 }

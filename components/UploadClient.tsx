@@ -79,8 +79,29 @@ const PACK_INFO: Record<PackKey, PackInfo> = {
 type JobStatus   = { id: string; status: string; error_message?: string; zip_signed_url?: string | null };
 type PlanFeatures = { savedBrandKits: boolean; customFilenamePrefix: boolean; watermarking: boolean; convertWatermarkRequired: boolean };
 
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
-const ACCEPT_TYPES   = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+// Accept attribute uses image/* + explicit HEIC/HEIF so iOS Safari shows ALL
+// photos in the picker. The previous narrow MIME list caused iOS to either
+// hide HEIC photos or pass them through with file.type === '' (which the
+// server then rejected with no clear feedback).
+const ACCEPT_TYPES = 'image/*,.heic,.heif,.HEIC,.HEIF';
+
+// MIME types we'll accept on the client. Empty file.type is allowed because
+// iOS Safari frequently omits it for HEIC photos picked from the camera roll;
+// the server falls back to extension-based detection in that case.
+const ACCEPTED_MIMES = new Set([
+  '', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif',
+]);
+const ACCEPTED_EXTS  = ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif'];
+
+function looksLikeAcceptedImage(f: File): boolean {
+  if (ACCEPTED_MIMES.has(f.type)) return true;
+  const lower = f.name.toLowerCase();
+  return ACCEPTED_EXTS.some(ext => lower.endsWith(ext));
+}
+
+const fmtMB = (bytes: number) => (bytes / 1024 / 1024).toFixed(1);
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -102,6 +123,7 @@ export function UploadClient() {
   // Job lifecycle
   const [job, setJob]                 = useState<JobStatus | null>(null);
   const [loading, setLoading]         = useState(false);
+  const [uploadPct, setUploadPct]     = useState<number | null>(null);
   const [message, setMessage]         = useState('');
   const [isLimitError, setIsLimitErr] = useState(false);
 
@@ -167,12 +189,46 @@ export function UploadClient() {
 
   function addFiles(list: FileList | File[] | null) {
     if (!list) return;
-    const incoming = Array.from(list).filter(f => f.size <= MAX_FILE_BYTES);
+    const all = Array.from(list);
+    const tooBig: string[] = [];
+    const wrongType: string[] = [];
+    const accepted: File[] = [];
+
+    for (const f of all) {
+      if (!looksLikeAcceptedImage(f)) { wrongType.push(f.name); continue; }
+      if (f.size > MAX_FILE_BYTES)    { tooBig.push(`${f.name} (${fmtMB(f.size)} MB)`); continue; }
+      accepted.push(f);
+    }
+
+    // Surface anything that was rejected so the user knows what happened.
+    // Previously these were silently dropped, which on mobile felt like
+    // "tapped photo, nothing happened".
+    const errors: string[] = [];
+    if (tooBig.length)    errors.push(`Too large (max 25 MB): ${tooBig.join(', ')}`);
+    if (wrongType.length) errors.push(`Unsupported file type: ${wrongType.join(', ')}`);
+    setMessage(errors.join(' · '));
+    setIsLimitErr(false);
+
+    if (!accepted.length) return;
+
     setFiles(prev => {
       const seen = new Set(prev.map(f => f.name + f.size));
-      const fresh = incoming.filter(f => !seen.has(f.name + f.size));
+      const fresh = accepted.filter(f => !seen.has(f.name + f.size));
       return [...prev, ...fresh];
     });
+  }
+
+  /** Validates a single paired-slot file and returns it, or null with a message. */
+  function validatePairedFile(f: File | null): File | null {
+    if (!f) return null;
+    if (!looksLikeAcceptedImage(f)) {
+      setMessage(`Unsupported file type: ${f.name}`); setIsLimitErr(false); return null;
+    }
+    if (f.size > MAX_FILE_BYTES) {
+      setMessage(`${f.name} is ${fmtMB(f.size)} MB — max is 25 MB.`); setIsLimitErr(false); return null;
+    }
+    setMessage('');
+    return f;
   }
 
   function removeFile(idx: number) {
@@ -181,11 +237,11 @@ export function UploadClient() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true); setMessage(''); setIsLimitErr(false); setJob(null);
+    setLoading(true); setMessage(''); setIsLimitErr(false); setJob(null); setUploadPct(0);
 
     const supabase = createBrowserSupabase();
     const { data } = await supabase.auth.getSession();
-    if (!data.session) { window.location.href = '/login'; return; }
+    if (!data.session) { setLoading(false); setUploadPct(null); window.location.href = '/login'; return; }
 
     const form = new FormData();
     form.append('preset', pack);
@@ -194,24 +250,61 @@ export function UploadClient() {
     form.append('filenamePrefix', filenamePrefix || 'convert');
 
     if (isPaired) {
-      if (!afterFile) { setLoading(false); setMessage('Add an After image to continue.'); return; }
+      if (!afterFile) { setLoading(false); setUploadPct(null); setMessage('Add an After image to continue.'); return; }
       form.append('afterImage', afterFile);
       if (beforeFile) form.append('beforeImage', beforeFile);
     } else {
-      if (files.length === 0) { setLoading(false); setMessage('Choose at least one image.'); return; }
+      if (files.length === 0) { setLoading(false); setUploadPct(null); setMessage('Choose at least one image.'); return; }
       files.forEach(f => form.append('images', f));
     }
 
-    const res  = await fetch('/api/jobs/create', { method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}` }, body: form });
-    const json = await res.json();
-    setLoading(false);
-    if (!res.ok) {
-      setMessage(json.error || 'Failed to create job');
-      setIsLimitErr(res.status === 402);
-      return;
+    // Use XMLHttpRequest instead of fetch so we can:
+    //   1. Show real upload progress (critical on slow mobile networks).
+    //   2. Apply a hard timeout so the UI never hangs forever if the network
+    //      drops mid-upload (the original fetch had no timeout / no try-catch
+    //      and could leave the button stuck on "Uploading & queuing…").
+    try {
+      const result = await new Promise<{ ok: boolean; status: number; body: { job?: JobStatus; error?: string } }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/jobs/create');
+        xhr.setRequestHeader('authorization', `Bearer ${data.session!.access_token}`);
+        xhr.timeout = 120_000; // 2 minutes — enough for slow cellular
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable) {
+            setUploadPct(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+          }
+        };
+        xhr.upload.onload = () => setUploadPct(100); // upload finished, server processing
+        xhr.onload = () => {
+          let parsed: { job?: JobStatus; error?: string } = {};
+          try { parsed = JSON.parse(xhr.responseText); }
+          catch { parsed = { error: `Server returned an unexpected response (HTTP ${xhr.status}).` }; }
+          resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, body: parsed });
+        };
+        xhr.onerror   = () => reject(new Error('Network error. Check your connection and try again.'));
+        xhr.ontimeout = () => reject(new Error('Upload timed out. Your connection may be slow — try again on Wi-Fi or with fewer images.'));
+        xhr.onabort   = () => reject(new Error('Upload was cancelled.'));
+        xhr.send(form);
+      });
+
+      if (!result.ok) {
+        setMessage(result.body.error || `Failed to create job (HTTP ${result.status}).`);
+        setIsLimitErr(result.status === 402);
+        return;
+      }
+      const newJob = result.body.job;
+      if (!newJob) { setMessage('Server did not return a job. Please try again.'); return; }
+      saveActiveJob(newJob);
+      setJob(newJob);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upload failed. Please try again.';
+      setMessage(msg);
+      setIsLimitErr(false);
+    } finally {
+      setLoading(false);
+      setUploadPct(null);
     }
-    saveActiveJob(json.job);
-    setJob(json.job);
   }
 
   const canWatermark     = plan?.features.watermarking;
@@ -307,13 +400,13 @@ export function UploadClient() {
                 role="after"
                 required
                 file={afterFile}
-                onChange={setAfterFile}
+                onChange={f => setAfterFile(validatePairedFile(f))}
                 helper={`Generates all ${meta.outputCount} output files`}
               />
               <PairedSlot
                 role="before"
                 file={beforeFile}
-                onChange={setBeforeFile}
+                onChange={f => setBeforeFile(validatePairedFile(f))}
                 helper="Optional · used for the collage only · free"
               />
             </div>
@@ -400,11 +493,20 @@ export function UploadClient() {
             disabled={loading || !ready}
           >
             {loading
-              ? 'Uploading & queuing…'
+              ? uploadPct === null
+                ? 'Uploading…'
+                : uploadPct < 100
+                  ? `Uploading… ${uploadPct}%`
+                  : 'Queuing…'
               : !ready
                 ? 'Upload an image to continue'
                 : `Generate ${outputCount} files →`}
           </button>
+          {loading && uploadPct !== null && uploadPct < 100 && (
+            <div className="h-1 w-full overflow-hidden bg-line">
+              <div className="h-full bg-paper transition-[width] duration-200" style={{ width: `${uploadPct}%` }} />
+            </div>
+          )}
         </div>
       </form>
 
@@ -424,8 +526,8 @@ export function UploadClient() {
         <div className="card text-sm">
           <p className="text-xs font-bold uppercase tracking-widest text-muted">Files</p>
           <ul className="mt-2 space-y-1 text-muted">
-            <li>· JPG, PNG, WebP, or HEIC</li>
-            <li>· Max 15 MB per file</li>
+            <li>· JPG, PNG, WebP, HEIC (iPhone)</li>
+            <li>· Max 25 MB per file</li>
             <li>· At least 1080 px wide recommended</li>
           </ul>
         </div>
@@ -486,7 +588,7 @@ function Dropzone({ onDrop }: { onDrop: (files: FileList | File[]) => void }) {
     >
       <span className="text-3xl">⬆</span>
       <p className="text-base font-bold">Drop photos here, or <span className="underline">click to browse</span></p>
-      <p className="text-xs text-muted">JPG, PNG, WebP, or HEIC · up to 15 MB each · multiple files OK</p>
+      <p className="text-xs text-muted">JPG, PNG, WebP, HEIC (iPhone) · up to 25 MB each · multiple files OK</p>
       <input
         ref={inputRef}
         type="file"

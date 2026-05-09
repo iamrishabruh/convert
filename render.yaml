@@ -1,0 +1,63 @@
+# Render Blueprint — defines the always-on worker that processes BullMQ jobs.
+#
+# Why this file exists:
+#   Vercel runs the Next.js web app, but it cannot run the worker (serverless
+#   functions can't host a long-lived BullMQ consumer). The worker lives here
+#   on Render as a Background Worker — it pulls jobs from Upstash Redis,
+#   transforms images with Sharp, zips the output, and writes the result back
+#   to Supabase Storage.
+#
+# How to deploy from this file:
+#   1. Push this repo to GitHub (Render reads the Blueprint from main branch).
+#   2. In Render → New + → Blueprint → connect this repo.
+#   3. Render reads this file, creates the convert-worker service automatically.
+#   4. You'll be prompted to fill in any env var marked `sync: false` below.
+#      Paste the SAME values you have in Vercel + .env.local — the worker must
+#      hit the exact same Redis and Supabase project as the API.
+#   5. Click Apply. First build takes ~3-5 min (sharp downloads native binaries).
+#
+# Verifying it's working:
+#   - Render → convert-worker → Logs should show "[worker] ready" within 30s.
+#   - Upload a photo on the live site → Render logs should show
+#     "[worker] processing job <uuid>" within 1-2s of the upload completing.
+
+services:
+  - type: worker          # NOT "web" — this service has no HTTP port to bind
+    name: convert-worker
+    runtime: node
+    plan: starter         # $7/mo. Free tier sleeps after 15 min and would kill the worker.
+    region: oregon        # change to whatever's closest to your Upstash + Supabase regions
+
+    # Install ALL deps including devDependencies. We need TypeScript types and
+    # @types/archiver at install time. tsx itself is now a runtime dep so it
+    # would install regardless, but --include=dev is belt-and-suspenders in
+    # case NODE_ENV=production is ever set during the install step.
+    buildCommand: npm install --include=dev
+
+    # Long-running BullMQ consumer. tsx compiles the TypeScript on the fly.
+    startCommand: npm run worker
+
+    # Auto-deploy on push to main. Set to "no" if you want to manually trigger.
+    autoDeploy: true
+
+    envVars:
+      # Tunables — safe defaults, override in dashboard if you need to scale.
+      - key: WORKER_CONCURRENCY
+        value: "2"           # 2 jobs in parallel; bump to 4-8 on a larger plan
+      - key: WORKER_LOCK_DURATION_MS
+        value: "600000"      # 10 min — must exceed the longest expected job
+
+      # Secrets / project-specific URLs. sync: false tells Render NOT to
+      # auto-sync these from another service or Blueprint — you'll be
+      # prompted to paste them in once during initial setup. They live in
+      # Render's encrypted env store after that.
+      - key: REDIS_URL
+        sync: false          # Same Upstash URL as Vercel + local
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false          # Server-only — bypasses RLS. Treat like a password.
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false          # Used by the watermark to stamp "con-vrt.com"
