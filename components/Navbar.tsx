@@ -198,13 +198,15 @@ export function Navbar() {
                 >
                   Logout
                 </button>
-                <Link className="btn px-3 py-2 text-xs md:px-4" href="/app">Dashboard →</Link>
+                {/* Hidden on mobile — the hamburger menu already includes "Go to Dashboard →".
+                    Showing both was creating a giant uppercase button that overflowed the navbar. */}
+                <Link className="btn btn-sm hidden sm:inline-flex" href="/app">Dashboard →</Link>
               </>
             )
           ) : (
             <>
               <Link className="hidden px-3 py-2 text-xs font-bold uppercase tracking-[0.2em] text-muted hover:text-paper transition-colors sm:inline-flex" href="/login">Login</Link>
-              <Link className="btn px-3 py-2 text-xs md:px-4" href="/signup">Try free</Link>
+              <Link className="btn btn-sm" href="/signup">Try free</Link>
             </>
           )}
         </div>

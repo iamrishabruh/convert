@@ -98,6 +98,15 @@ a { color: inherit; transition: color .2s ease; }
 .btn:hover { background-color: #0a0a0a; }
 .btn:disabled { cursor: not-allowed; opacity: 0.5; }
 
+/* Compact button variant — used in the navbar where a full-sized .btn is too
+ * heavy. Must live in unlayered CSS (same as .btn) so it beats any utility
+ * class via natural source order, since unlayered styles outrank layered ones. */
+.btn-sm {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+}
+
 .btn-secondary {
   display: inline-flex;
   cursor: pointer;
