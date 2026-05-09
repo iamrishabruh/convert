@@ -493,7 +493,7 @@ function Dropzone({ onDrop }: { onDrop: (files: FileList | File[]) => void }) {
         multiple
         accept={ACCEPT_TYPES}
         className="hidden"
-        onChange={e => onDrop(e.target.files)}
+        onChange={e => { if (e.target.files) onDrop(e.target.files); }}
       />
     </div>
   );
