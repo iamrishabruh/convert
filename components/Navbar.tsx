@@ -71,7 +71,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/85 backdrop-blur-xl">
-      <div className="relative mx-auto grid h-16 max-w-7xl grid-cols-[auto_1fr_auto] items-center gap-3 px-5 md:h-[72px] md:grid-cols-[1fr_auto_1fr] md:px-8">
+      <div className="relative mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-5 md:h-[72px] md:px-8">
 
         {/* LEFT — desktop primary nav (md+) / hamburger (mobile) */}
         <div className="flex items-center justify-start">
@@ -164,10 +164,10 @@ export function Navbar() {
           <Image
             src="/convert-logo.png"
             alt="Con-vrt"
-            width={200}
-            height={80}
+            width={240}
+            height={96}
             priority
-            className="h-10 w-auto transition duration-300 group-hover:opacity-80 md:h-12"
+            className="h-14 w-auto transition duration-300 group-hover:opacity-80 md:h-16"
           />
         </Link>
 

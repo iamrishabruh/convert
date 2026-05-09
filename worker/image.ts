@@ -27,31 +27,50 @@ export async function validateImageBuffer(buffer: Buffer, filename: string): Pro
 }
 
 /**
- * Returns the Con-vrt logo as a small inline SVG badge sized to ~11% of the reference width.
- * Matches the Con-vrt brand: dark pill, bracket corners, "Con-vrt" wordmark.
- * Always much smaller than any output image — safe to composite regardless of fit mode.
+ * Returns the Con-vrt logo as a small inline SVG badge sized relative to the
+ * reference image width. Acts as a soft viral-loop element on every free-tier
+ * output: brand wordmark on top, domain URL underneath.
+ *
+ * Layout:
+ *   ┌──────────────────────────┐
+ *   │  ⌐ Con-vrt  ¬             │  ← wordmark + bracket corners
+ *   │      con-vrt.com          │  ← domain (smaller)
+ *   └──────────────────────────┘
+ *
+ * Sizing: scales with image width but clamped so it never dominates.
+ * Color:  dark translucent pill so it reads on both light and dark photos.
  */
 function convertLogoBadge(refWidth: number): Buffer {
-  // Badge is wide (3:1 ratio) to fit the "Con-vrt" text comfortably
-  const h = Math.max(36, Math.min(90,  Math.floor(refWidth * 0.07)));
-  const w = h * 3;
-  const s = Math.round(h * 0.28); // bracket stroke weight
-  const b = Math.round(h * 0.28); // bracket arm length
-  const p = Math.round(h * 0.18); // inner padding
-  const fs = Math.round(h * 0.38); // font size
+  // Badge is wide enough to fit the longer "con-vrt.com" line
+  const h  = Math.max(46, Math.min(110, Math.floor(refWidth * 0.085)));
+  const w  = Math.round(h * 3.2);
+  const s  = Math.round(h * 0.22); // bracket stroke weight
+  const b  = Math.round(h * 0.22); // bracket arm length
+  const p  = Math.round(h * 0.16); // inner padding
+  const fs1 = Math.round(h * 0.30); // wordmark font size
+  const fs2 = Math.round(h * 0.18); // domain font size
+  // Domain — read from env so it tracks any future rebrand. Strip protocol/path.
+  const rawDomain = (process.env.NEXT_PUBLIC_SITE_URL || 'con-vrt.com')
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '');
+
   return Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-    `<rect width="${w}" height="${h}" rx="${Math.round(h * 0.12)}" fill="rgba(40,40,40,0.72)"/>` +
+    `<rect width="${w}" height="${h}" rx="${Math.round(h * 0.12)}" fill="rgba(20,20,20,0.78)"/>` +
     // bottom-left bracket
     `<polyline points="${p + b},${h - p} ${p},${h - p} ${p},${h - p - b}" ` +
-    `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
+      `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
     // top-right bracket
     `<polyline points="${w - p - b},${p} ${w - p},${p} ${w - p},${p + b}" ` +
-    `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
-    // wordmark
-    `<text x="${w / 2}" y="${h / 2 + fs * 0.36}" text-anchor="middle" ` +
-    `font-family="Arial,Helvetica,sans-serif" font-size="${fs}" font-weight="700" ` +
-    `letter-spacing="-0.5" fill="#F0EEE8">Con-vrt</text>` +
+      `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
+    // wordmark — slightly higher to make room for the URL line
+    `<text x="${w / 2}" y="${h * 0.52}" text-anchor="middle" ` +
+      `font-family="Arial,Helvetica,sans-serif" font-size="${fs1}" font-weight="800" ` +
+      `letter-spacing="-0.5" fill="#F0EEE8">Con-vrt</text>` +
+    // domain — smaller, slightly muted
+    `<text x="${w / 2}" y="${h * 0.78}" text-anchor="middle" ` +
+      `font-family="Arial,Helvetica,sans-serif" font-size="${fs2}" font-weight="500" ` +
+      `letter-spacing="0.5" fill="rgba(240,238,232,0.78)">${rawDomain}</text>` +
     `</svg>`
   );
 }

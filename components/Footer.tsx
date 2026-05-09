@@ -48,10 +48,14 @@ export function Footer() {
 
           {/* Tools */}
           <div>
-            <p className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-paper">Tools</p>
+            <p className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-paper">Free Tools</p>
             <ul className="space-y-2 text-sm text-muted">
-              <li><Link href="/tools/resize" className="hover:text-paper transition-colors">Free Image Resizer</Link></li>
-              <li><Link href="/pricing"      className="hover:text-paper transition-colors">Pricing</Link></li>
+              <li><Link href="/tools/resize"                        className="hover:text-paper transition-colors">Image Resizer</Link></li>
+              <li><Link href="/tools/jpg-to-webp"                   className="hover:text-paper transition-colors">JPG → WebP</Link></li>
+              <li><Link href="/tools/heic-to-jpg"                   className="hover:text-paper transition-colors">HEIC → JPG</Link></li>
+              <li><Link href="/tools/instagram-square-cropper"      className="hover:text-paper transition-colors">Instagram Cropper</Link></li>
+              <li><Link href="/tools"                               className="hover:text-paper transition-colors font-bold">All free tools →</Link></li>
+              <li className="pt-2"><Link href="/pricing"            className="hover:text-paper transition-colors">Pricing</Link></li>
               {loggedIn && (
                 <li><Link href="/app/request-preset" className="hover:text-paper transition-colors">Request a Pack</Link></li>
               )}

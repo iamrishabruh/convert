@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { createBrowserSupabase } from '@/lib/supabase-browser';
+import { getAttribution, clearAttribution } from '@/lib/ref-tracking';
 
 export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   const [email, setEmail] = useState('');
@@ -29,15 +30,23 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
       return;
     }
 
+    // Pull any attribution captured on previous page visits so we can attach
+    // it to the new user's metadata (visible later in Supabase auth.users.raw_user_meta_data).
+    const attribution = getAttribution();
+
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        data: attribution ? { attribution } : undefined,
       }
     });
     setLoading(false);
     if (error) { setMessage(error.message); return; }
+
+    // Don't leak attribution to a future user on the same browser
+    clearAttribution();
 
     if (!data.session) {
       setEmailSent(true);
