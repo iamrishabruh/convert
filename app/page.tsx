@@ -7,7 +7,6 @@ export default function HomePage() {
       {/* Hero */}
       <section className="page-shell text-center">
         <div className="mx-auto flex max-w-4xl flex-col items-center">
-          <div className="badge mb-5">Business image workflow automation</div>
           <h1 className="text-5xl font-black tracking-[-0.08em] md:text-7xl">
             Upload once.<br className="hidden md:block" /> Get every business<br className="hidden md:block" /> image pack you need.
           </h1>
@@ -38,8 +37,7 @@ export default function HomePage() {
       {/* Presets */}
       <section className="mx-auto max-w-7xl px-5 pb-24 md:px-8">
         <div className="mb-10 text-center">
-          <p className="eyebrow">Preset workflows</p>
-          <h2 className="mt-3 text-3xl font-black tracking-[-0.05em] md:text-4xl">
+          <h2 className="text-3xl font-black tracking-[-0.05em] md:text-4xl">
             Three revenue-ready packs
           </h2>
           <p className="mt-3 text-muted">
@@ -75,8 +73,7 @@ export default function HomePage() {
       <section className="border-y border-line bg-black/10 py-20">
         <div className="mx-auto max-w-7xl px-5 md:px-8">
           <div className="mb-10 text-center">
-            <p className="eyebrow">How it works</p>
-            <h2 className="mt-3 text-2xl font-black tracking-[-0.05em]">Three steps. One ZIP.</h2>
+            <h2 className="text-2xl font-black tracking-[-0.05em]">Three steps. One ZIP.</h2>
           </div>
           <div className="grid gap-0 md:grid-cols-3">
             {([

@@ -1,7 +1,7 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import { Navbar } from '@/components/Navbar';
-import { ActiveJobBanner } from '@/components/ActiveJobBanner';
+import { Footer } from '@/components/Footer';
 
 export const metadata: Metadata = {
   title: 'Con-vrt — Business Image Packs',
@@ -16,8 +16,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <Navbar />
-        <ActiveJobBanner />
         {children}
+        <Footer />
       </body>
     </html>
   );

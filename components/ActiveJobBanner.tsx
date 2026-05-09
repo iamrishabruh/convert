@@ -7,11 +7,24 @@ import { loadActiveJob, saveActiveJob, clearActiveJob, StoredJob, TERMINAL_STATU
 export function ActiveJobBanner() {
   const [job, setJob] = useState<StoredJob | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const [authed, setAuthed] = useState(false);
 
-  // Load persisted job on mount (client-only — localStorage unavailable on server)
+  // Resolve auth state first; only show banner to signed-in users
   useEffect(() => {
-    const stored = loadActiveJob();
-    if (stored) setJob(stored);
+    const supabase = createBrowserSupabase();
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
+        setAuthed(true);
+        const stored = loadActiveJob();
+        if (stored) setJob(stored);
+      } else {
+        clearActiveJob(); // discard stale entries from a previous session
+      }
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
+      if (!session) { setAuthed(false); setJob(null); clearActiveJob(); }
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
   // Poll while job is in a non-terminal state
@@ -42,8 +55,8 @@ export function ActiveJobBanner() {
     clearActiveJob();
   }, []);
 
-  // Nothing to show: no job, dismissed, or job was cleared
-  if (!job || dismissed) return null;
+  // Nothing to show: not authed, no job, or dismissed
+  if (!authed || !job || dismissed) return null;
 
   const isActive    = !TERMINAL_STATUSES.has(job.status);
   const isCompleted = job.status === 'completed';

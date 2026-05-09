@@ -30,16 +30,16 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-ink/85 backdrop-blur-xl">
-      <div className="relative mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center px-5 py-4 md:px-8">
+      <div className="relative mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center px-5 py-3 md:px-8">
 
         {/* Left nav */}
         <nav className="hidden items-center gap-6 text-xs font-bold uppercase tracking-[0.2em] text-muted md:flex">
           <Link href="/pricing" className="hover:text-paper transition-colors">Pricing</Link>
 
-          {/* Presets dropdown */}
+          {/* Packs dropdown */}
           <div className="group relative">
             <button className="flex items-center gap-1 hover:text-paper transition-colors">
-              Presets
+              Packs
               <svg className="h-3 w-3 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
               </svg>

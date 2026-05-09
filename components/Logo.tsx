@@ -4,7 +4,7 @@ import Link from 'next/link';
 export function Logo({ size = 'nav' }: { size?: 'nav' | 'hero' }) {
   const dimensions = size === 'hero'
     ? { width: 500, height: 500, className: 'h-28 w-28 md:h-40 md:w-40' }
-    : { width: 120, height: 48,  className: 'h-10 w-auto' };
+    : { width: 200, height: 80,  className: 'h-14 w-auto' };
 
   return (
     <Link href="/" className="group inline-flex items-center justify-center" aria-label="Con-vrt home">
