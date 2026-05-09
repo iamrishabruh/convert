@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { createBrowserSupabase } from '@/lib/supabase-browser';
 
 // TODO: when adding a new plan tier, add it here AND update lib/plans.ts.
@@ -11,7 +12,7 @@ const plans = [
       'All core presets',
       'ZIP download',
       'Custom watermarking',
-      'Convert watermark removed',
+      'Con-vrt watermark removed',
       '500 image resizes/month'
     ]
   },
@@ -40,22 +41,34 @@ const plans = [
 ];
 
 export function PricingCards() {
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState<Record<string, boolean>>({});
+
   async function checkout(plan: string) {
-    const supabase = createBrowserSupabase();
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
-      window.location.href = `/signup?plan=${plan}`;
-      return;
+    setErrors(e => ({ ...e, [plan]: '' }));
+    setLoading(l => ({ ...l, [plan]: true }));
+    try {
+      const supabase = createBrowserSupabase();
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) {
+        window.location.href = `/signup?plan=${plan}`;
+        return;
+      }
+      const res  = await fetch('/api/stripe/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${data.session.access_token}` },
+        body: JSON.stringify({ plan })
+      });
+      const json = await res.json();
+      if (!res.ok) { setErrors(e => ({ ...e, [plan]: json.error || 'Checkout failed. Please try again.' })); return; }
+      window.location.href = json.url;
+    } catch {
+      setErrors(e => ({ ...e, [plan]: 'Network error. Please try again.' }));
+    } finally {
+      setLoading(l => ({ ...l, [plan]: false }));
     }
-    const res = await fetch('/api/stripe/checkout', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${data.session.access_token}` },
-      body: JSON.stringify({ plan })
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Checkout failed');
-    window.location.href = json.url;
   }
+
   return (
     <div className="grid gap-6 md:grid-cols-3">
       {plans.map((p) => (
@@ -66,7 +79,14 @@ export function PricingCards() {
           <ul className="mt-6 space-y-2 text-sm text-muted">
             {p.features.map((f) => <li key={f}>✓ {f}</li>)}
           </ul>
-          <button className="btn mt-6 w-full" onClick={() => checkout(p.key)}>Start {p.name}</button>
+          <button
+            className="btn mt-6 w-full"
+            disabled={loading[p.key]}
+            onClick={() => checkout(p.key)}
+          >
+            {loading[p.key] ? 'Redirecting…' : `Start ${p.name}`}
+          </button>
+          {errors[p.key] && <p className="mt-2 text-sm text-red-300">{errors[p.key]}</p>}
         </div>
       ))}
     </div>

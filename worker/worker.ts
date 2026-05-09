@@ -12,7 +12,7 @@ import { createSupabaseAdmin } from '@/lib/supabase-admin';
 import { getPreset } from '@/lib/presets';
 import { ConvertJobPayload } from '@/lib/queue';
 import { currentMonthKey } from '@/lib/plans';
-import { createSideBySide, extForFormat, transformImage, validateImageBuffer, WatermarkOptions } from './image';
+import { applyLogoBadge, createSideBySide, extForFormat, transformImage, validateImageBuffer, WatermarkOptions } from './image';
 
 function slug(input: string) { return input.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'image'; }
 function safeOriginalName(input: string, fallbackExt = 'jpg') {
@@ -122,28 +122,34 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
 
   // Generate before/after collages
   if (preset.supportsPairing) {
+    // Helper: apply logo branding to a collage when user is on free plan
+    async function brandCollage(raw: Buffer): Promise<Buffer> {
+      if (wmOptions?.type === 'logo') return applyLogoBadge(raw);
+      return raw;
+    }
+
     // New-style: explicit before/after roles
     const pairCount = Math.min(byRole.before.length, byRole.after.length);
     for (let i = 0; i < pairCount; i++) {
-      const collage = await createSideBySide(
+      const raw = await createSideBySide(
         byRole.before[i].buffer,
         byRole.after[i].buffer,
         job.business_name || 'Before / After',
         wmOptions?.type === 'text' ? wmOptions.text : undefined,
       );
-      entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${i + 1}.jpg`, buffer: collage });
+      entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${i + 1}.jpg`, buffer: await brandCollage(raw) });
       outputCount++;
     }
     // Legacy: if all files are 'main' with no explicit roles, pair them up in order
     if (byRole.before.length === 0 && byRole.main.length >= 2) {
       for (let i = 0; i + 1 < byRole.main.length; i += 2) {
-        const collage = await createSideBySide(
+        const raw = await createSideBySide(
           byRole.main[i].buffer,
           byRole.main[i + 1].buffer,
           job.business_name || 'Before / After',
           wmOptions?.type === 'text' ? wmOptions.text : undefined,
         );
-        entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${Math.floor(i / 2) + 1}.jpg`, buffer: collage });
+        entries.push({ path: `00-before-after-collages/${job.filename_prefix || 'convert'}-pair-${Math.floor(i / 2) + 1}.jpg`, buffer: await brandCollage(raw) });
         outputCount++;
       }
     }

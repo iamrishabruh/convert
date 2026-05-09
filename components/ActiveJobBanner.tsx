@@ -74,19 +74,17 @@ export function ActiveJobBanner() {
 
         <div className="flex shrink-0 items-center gap-3">
           {isCompleted && job.zip_signed_url && (
-            <a
-              href={job.zip_signed_url}
-              download
-              className="text-xs font-bold uppercase tracking-widest underline hover:no-underline"
-            >
+            <a href={job.zip_signed_url} download className="text-xs font-bold uppercase tracking-widest underline hover:no-underline">
               Download →
             </a>
           )}
+          {isCompleted && !job.zip_signed_url && (
+            <Link href="/app/jobs" className="text-xs font-bold uppercase tracking-widest underline hover:no-underline">
+              View in history →
+            </Link>
+          )}
           {!isCompleted && (
-            <Link
-              href="/app/upload"
-              className="text-xs font-bold uppercase tracking-widest underline hover:no-underline"
-            >
+            <Link href="/app/upload" className="text-xs font-bold uppercase tracking-widest underline hover:no-underline">
               View status →
             </Link>
           )}

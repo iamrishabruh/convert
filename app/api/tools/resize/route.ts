@@ -108,25 +108,7 @@ async function checkLimit(req: NextRequest): Promise<RateLimitResult> {
 }
 
 export async function POST(req: NextRequest) {
-  const rl = await checkLimit(req);
-
-  const headers: Record<string, string> = {
-    'X-RateLimit-Limit':     String(rl.limit),
-    'X-RateLimit-Remaining': String(rl.remaining),
-    'X-RateLimit-Reset':     String(rl.resetIn),
-    'X-RateLimit-Type':      rl.limitType,
-  };
-
-  if (!rl.allowed) {
-    const resetMsg = rl.limitType === 'monthly'
-      ? `Resets at the start of next month.`
-      : `Resets in ${Math.ceil(rl.resetIn / 60)} min.`;
-    return NextResponse.json(
-      { error: `Resize limit reached (${rl.limit} per ${rl.limitType}). ${resetMsg} Upgrade for more.` },
-      { status: 429, headers }
-    );
-  }
-
+  // Validate the request first — invalid inputs should never consume a rate-limit slot.
   let form: FormData;
   try { form = await req.formData(); }
   catch { return NextResponse.json({ error: 'Invalid form data.' }, { status: 400 }); }
@@ -144,6 +126,26 @@ export async function POST(req: NextRequest) {
 
   if (!rawW || !rawH || rawW < 1 || rawH < 1 || rawW > 8000 || rawH > 8000) {
     return NextResponse.json({ error: 'Width and height must each be between 1 and 8000 pixels.' }, { status: 400 });
+  }
+
+  // Only count a resize against the quota once the request is proven valid.
+  const rl = await checkLimit(req);
+
+  const headers: Record<string, string> = {
+    'X-RateLimit-Limit':     String(rl.limit),
+    'X-RateLimit-Remaining': String(rl.remaining),
+    'X-RateLimit-Reset':     String(rl.resetIn),
+    'X-RateLimit-Type':      rl.limitType,
+  };
+
+  if (!rl.allowed) {
+    const resetMsg = rl.limitType === 'monthly'
+      ? `Resets at the start of next month.`
+      : `Resets in ${Math.ceil(rl.resetIn / 60)} min.`;
+    return NextResponse.json(
+      { error: `Resize limit reached (${rl.limit} per ${rl.limitType}). ${resetMsg} Upgrade for more.` },
+      { status: 429, headers }
+    );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

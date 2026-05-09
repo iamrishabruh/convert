@@ -167,6 +167,8 @@ export async function POST(req: NextRequest) {
   });
   if (reserveError) {
     await cleanupSourceUploads(supabase, uploadedPaths);
+    // Also remove file rows so no orphaned DB rows reference deleted storage paths
+    await supabase.from('conversion_job_files').delete().eq('job_id', jobId);
     await supabase.from('conversion_jobs').update({ status: 'failed', error_message: reserveError.message, completed_at: new Date().toISOString() }).eq('id', jobId);
     console.error('[jobs.create] usage reservation failed', { jobId, userId: user.id, error: reserveError.message });
     const status = reserveError.message.includes('limit') ? 402 : 500;
@@ -180,7 +182,9 @@ export async function POST(req: NextRequest) {
     const message = queueError instanceof Error ? queueError.message : 'Queue add failed';
     await supabase.from('conversion_jobs').update({ status: 'failed', error_message: message, completed_at: new Date().toISOString() }).eq('id', jobId);
     await supabase.rpc('refund_usage', { p_user_id: user.id, p_month: month, p_job_id: jobId, p_amount: creditFiles.length, p_reason: 'queue_add_failed' });
+    // Clean up storage + file rows so nothing is left orphaned
     await cleanupSourceUploads(supabase, uploadedPaths);
+    await supabase.from('conversion_job_files').delete().eq('job_id', jobId);
     console.error('[jobs.create] queue add failed', { jobId, userId: user.id, error: message });
     return NextResponse.json({ error: 'Unable to queue this job. Credits were released; please retry.' }, { status: 503 });
   } finally {

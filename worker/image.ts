@@ -27,19 +27,31 @@ export async function validateImageBuffer(buffer: Buffer, filename: string): Pro
 }
 
 /**
- * Returns the Convert logo as a small inline SVG badge sized to ~11% of the reference width.
- * Uses the same logo geometry as public/convert-logo.svg.
+ * Returns the Con-vrt logo as a small inline SVG badge sized to ~11% of the reference width.
+ * Matches the Con-vrt brand: dark pill, bracket corners, "Con-vrt" wordmark.
  * Always much smaller than any output image — safe to composite regardless of fit mode.
  */
 function convertLogoBadge(refWidth: number): Buffer {
-  const size = Math.max(56, Math.min(140, Math.floor(refWidth * 0.11)));
+  // Badge is wide (3:1 ratio) to fit the "Con-vrt" text comfortably
+  const h = Math.max(36, Math.min(90,  Math.floor(refWidth * 0.07)));
+  const w = h * 3;
+  const s = Math.round(h * 0.28); // bracket stroke weight
+  const b = Math.round(h * 0.28); // bracket arm length
+  const p = Math.round(h * 0.18); // inner padding
+  const fs = Math.round(h * 0.38); // font size
   return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 500 500">` +
-    `<rect width="500" height="500" fill="rgba(0,0,0,0.32)"/>` +
-    `<path d="M58 217V341H181" stroke="#F0EEE8" stroke-width="18" stroke-linecap="square" fill="none"/>` +
-    `<path d="M316 159H439V283" stroke="#F0EEE8" stroke-width="18" stroke-linecap="square" fill="none"/>` +
-    `<text x="250" y="270" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" ` +
-    `font-size="78" font-weight="900" letter-spacing="-6" fill="#F0EEE8">Convert</text>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+    `<rect width="${w}" height="${h}" rx="${Math.round(h * 0.12)}" fill="rgba(40,40,40,0.72)"/>` +
+    // bottom-left bracket
+    `<polyline points="${p + b},${h - p} ${p},${h - p} ${p},${h - p - b}" ` +
+    `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
+    // top-right bracket
+    `<polyline points="${w - p - b},${p} ${w - p},${p} ${w - p},${p + b}" ` +
+    `stroke="#F0EEE8" stroke-width="${s}" stroke-linecap="square" fill="none"/>` +
+    // wordmark
+    `<text x="${w / 2}" y="${h / 2 + fs * 0.36}" text-anchor="middle" ` +
+    `font-family="Arial,Helvetica,sans-serif" font-size="${fs}" font-weight="700" ` +
+    `letter-spacing="-0.5" fill="#F0EEE8">Con-vrt</text>` +
     `</svg>`
   );
 }
@@ -131,6 +143,30 @@ export async function transformImage(
   if (spec.format === 'jpeg') return pipeline.jpeg({ quality: spec.quality, mozjpeg: true }).toBuffer();
   if (spec.format === 'png')  return pipeline.png({ quality: spec.quality }).toBuffer();
   return pipeline.webp({ quality: spec.quality }).toBuffer();
+}
+
+/**
+ * Composites the Convert logo badge onto an already-rendered image buffer.
+ * Used to brand collage outputs for free-plan users where the standard
+ * transformImage pipeline is not called.
+ */
+export async function applyLogoBadge(imageBuffer: Buffer): Promise<Buffer> {
+  const meta   = await sharp(imageBuffer).metadata();
+  const actualW = meta.width  ?? 1080;
+  const actualH = meta.height ?? 1080;
+  const badge   = convertLogoBadge(actualW);
+  const badgeMeta = await sharp(badge).metadata();
+  const bw  = badgeMeta.width  ?? 100;
+  const bh  = badgeMeta.height ?? 100;
+  const pad = Math.max(12, Math.floor(actualW * 0.025));
+  return sharp(imageBuffer)
+    .composite([{
+      input: badge,
+      left:  Math.max(0, actualW - bw - pad),
+      top:   Math.max(0, actualH - bh - pad),
+    }])
+    .jpeg({ quality: 90, mozjpeg: true })
+    .toBuffer();
 }
 
 /**

@@ -366,7 +366,7 @@ export function UploadClient() {
         <div className="space-y-4 pt-5">
           {hasFreeWatermark && (
             <div className="border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-              Free plan: outputs will include a &ldquo;Convert&rdquo; watermark. <Link href="/app/billing" className="underline">Upgrade to remove it.</Link>
+              Free plan: outputs will include a &ldquo;Con-vrt&rdquo; watermark. <Link href="/app/billing" className="underline">Upgrade to remove it.</Link>
             </div>
           )}
 
@@ -432,7 +432,7 @@ export function UploadClient() {
 
         <div className="card text-sm space-y-1">
           <p className="font-bold">Credits</p>
-          <p className="text-muted">1 uploaded source image = 1 credit. Output files in the ZIP do not consume extra credits.</p>
+          <p className="text-muted">1 credit per source image processed. Output files in the ZIP do not consume extra credits. For Before/After presets, the Before image is free — only the After image costs a credit.</p>
           <p className="pt-2"><Link href="/app/jobs" className="underline hover:text-paper text-muted">View full job history →</Link></p>
         </div>
 

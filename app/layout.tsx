@@ -4,10 +4,10 @@ import { Navbar } from '@/components/Navbar';
 import { ActiveJobBanner } from '@/components/ActiveJobBanner';
 
 export const metadata: Metadata = {
-  title: 'Convert — Business Image Packs',
+  title: 'Con-vrt — Business Image Packs',
   description: 'Upload once. Generate platform-ready image packs for real estate, contractors, beauty businesses, and more.',
   icons: {
-    icon: '/convert-logo.svg'
+    icon: '/convert-logo.png'
   }
 };
 

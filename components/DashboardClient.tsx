@@ -52,7 +52,7 @@ export function DashboardClient() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="eyebrow">Dashboard</p>
-          <h1 className="mt-2 text-4xl font-black tracking-[-0.06em]">Convert</h1>
+          <h1 className="mt-2 text-4xl font-black tracking-[-0.06em]">Con-vrt</h1>
           {email && <p className="mt-1 text-sm text-muted">{email}</p>}
         </div>
         <button onClick={logout} className="text-xs font-bold uppercase tracking-widest text-muted hover:text-red-400 transition-colors">

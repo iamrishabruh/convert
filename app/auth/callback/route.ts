@@ -5,7 +5,9 @@ import { cookies } from 'next/headers';
 export async function GET(req: NextRequest) {
   const { searchParams, origin } = new URL(req.url);
   const code = searchParams.get('code');
-  const next = searchParams.get('next') ?? '/app/upload';
+  // Sanitize `next` to only allow relative paths — prevents open-redirect attacks
+  const rawNext = searchParams.get('next') ?? '/app/upload';
+  const next = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/app/upload';
 
   if (code) {
     const cookieStore = await cookies();

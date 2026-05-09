@@ -4,7 +4,7 @@ export default function AdminPage() {
   return (
     <main className="page-shell max-w-5xl">
       <p className="eyebrow">Admin</p>
-      <h1 className="mt-3 text-4xl font-black tracking-[-0.06em]">Convert operations</h1>
+      <h1 className="mt-3 text-4xl font-black tracking-[-0.06em]">Con-vrt operations</h1>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         <Link href="/admin/jobs" className="card">
           <h2 className="text-xl font-bold">Recent jobs</h2>

@@ -83,7 +83,7 @@ export function Navbar() {
           ) : loggedIn ? (
             <>
               <Link className="hidden px-3 py-2 text-xs font-bold uppercase tracking-[0.2em] text-muted hover:text-paper transition-colors sm:inline-flex" href="/app/billing">Account</Link>
-              <Link className="btn px-3 py-2 text-xs md:px-4" href="/app/upload">Dashboard</Link>
+              <Link className="btn px-3 py-2 text-xs md:px-4" href="/app">Dashboard</Link>
               <button onClick={logout} className="hidden px-3 py-2 text-xs font-bold uppercase tracking-[0.2em] text-muted hover:text-red-400 transition-colors sm:inline-flex">Logout</button>
             </>
           ) : (

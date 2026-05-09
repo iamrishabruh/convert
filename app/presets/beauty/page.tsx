@@ -52,7 +52,7 @@ export default function BeautyPage() {
         {[
           ['6', 'output files per photo'],
           ['+1', 'collage when 2 images uploaded'],
-          ['1 credit', 'per source image uploaded'],
+          ['1 credit', 'for the After image (Before is free)'],
         ].map(([n, l]) => (
           <div key={l} className="border border-line p-5 text-center">
             <p className="text-2xl font-black">{n}</p>

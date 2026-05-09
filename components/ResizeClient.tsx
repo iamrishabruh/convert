@@ -179,7 +179,7 @@ export function ResizeClient() {
         <div className="badge mx-auto w-fit">Free tool · no account needed</div>
         <h1 className="text-4xl font-black md:text-5xl">Image Resizer</h1>
         <p className="text-slate-300 max-w-xl mx-auto">
-          Resize any image to exact pixel dimensions or pick a platform preset. JPG, PNG, WebP, HEIC supported. {PRESETS.length} presets included. Up to 30 resizes/hour, free.
+          Resize any image to exact pixel dimensions or pick a platform preset. JPG, PNG, WebP, HEIC supported. {PRESETS.length} presets included. Free — no account needed.
         </p>
       </div>
 
@@ -336,8 +336,8 @@ export function ResizeClient() {
           {/* Upsell */}
           <div className="card space-y-2 text-sm">
             <p className="font-semibold">Need more than resizing?</p>
-            <p className="text-slate-400">Convert generates complete platform-ready image packs — social, listings, watermarked, Google Business — all from one upload.</p>
-            <Link href="/signup" className="btn-secondary mt-2 block w-full text-center text-xs">Try Convert free →</Link>
+            <p className="text-slate-400">Con-vrt generates complete platform-ready image packs — social, listings, watermarked, Google Business — all from one upload.</p>
+            <Link href="/signup" className="btn-secondary mt-2 block w-full text-center text-xs">Try Con-vrt free →</Link>
           </div>
         </div>
       </form>

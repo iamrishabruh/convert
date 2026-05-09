@@ -12,10 +12,10 @@ export default function HomePage() {
             Upload once.<br className="hidden md:block" /> Get every business<br className="hidden md:block" /> image pack you need.
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-muted">
-            Convert turns raw photos into organized ZIP folders — platform-ready for real estate listings, contractor proof posts, beauty content, social media, and Google Business.
+            Con-vrt turns raw photos into organized ZIP folders — platform-ready for real estate listings, contractor proof posts, beauty content, social media, and Google Business.
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <Link href="/signup" className="btn">Try Convert free</Link>
+            <Link href="/signup" className="btn">Try Con-vrt free</Link>
             <Link href="/pricing" className="btn-secondary">See pricing</Link>
           </div>
 
