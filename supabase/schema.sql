@@ -77,6 +77,19 @@ alter table public.conversion_jobs
   add column if not exists started_at timestamptz,
   add column if not exists completed_at timestamptz;
 
+-- Feature-expansion (2026-05): per-listing folder, photo enhancement,
+-- virtual staging, room labels, and email-the-zip all hang off conversion_jobs.
+alter table public.conversion_jobs
+  add column if not exists listing_label text,
+  add column if not exists options jsonb not null default '{}'::jsonb,
+  add column if not exists notify_emails text[] not null default '{}'::text[],
+  add column if not exists notify_errors text[],
+  add column if not exists notify_sent_at timestamptz,
+  add column if not exists watermark_logo_path text,
+  add column if not exists watermark_logo_position text,
+  add column if not exists watermark_logo_opacity numeric,
+  add column if not exists watermark_logo_scale text;
+
 do $$
 begin
   alter table public.conversion_jobs
@@ -103,6 +116,21 @@ create table if not exists public.conversion_job_files (
 );
 -- Migration: add file_role to existing deployments
 alter table public.conversion_job_files add column if not exists file_role text not null default 'main';
+
+-- Feature-expansion (2026-05): cover photo + room labels + virtual staging
+-- per-file flags. Each is nullable / boolean-default so legacy rows are unchanged.
+alter table public.conversion_job_files
+  add column if not exists is_cover boolean not null default false,
+  add column if not exists is_staged boolean not null default false,
+  add column if not exists staged_room_type text,
+  add column if not exists room_label text,
+  add column if not exists room_label_source text not null default 'manual';
+
+-- At most one cover photo per job. Partial index = SQL constraint enforced
+-- only when is_cover = true, so the default `false` rows don't conflict.
+create unique index if not exists conversion_job_files_one_cover_per_job
+  on public.conversion_job_files(job_id)
+  where is_cover = true;
 
 create table if not exists public.usage_ledger (
   id uuid primary key default gen_random_uuid(),
@@ -157,6 +185,39 @@ create table if not exists public.brand_kits (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Feature-expansion (2026-05): brand-kit logo placement controls.
+alter table public.brand_kits
+  add column if not exists logo_position text not null default 'bottom-right',
+  add column if not exists logo_opacity numeric not null default 0.85,
+  add column if not exists logo_scale text not null default 'medium';
+
+do $$
+begin
+  alter table public.brand_kits
+    add constraint brand_kits_logo_position_check
+    check (logo_position in ('top-left', 'top-right', 'bottom-left', 'bottom-right'));
+exception
+  when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.brand_kits
+    add constraint brand_kits_logo_scale_check
+    check (logo_scale in ('small', 'medium', 'large'));
+exception
+  when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.brand_kits
+    add constraint brand_kits_logo_opacity_range
+    check (logo_opacity >= 0.30 and logo_opacity <= 1.00);
+exception
+  when duplicate_object then null;
+end $$;
 
 create unique index if not exists brand_kits_one_per_user
   on public.brand_kits(user_id);
@@ -386,4 +447,11 @@ on conflict (id) do nothing;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('output-zips', 'output-zips', false, 524288000, array['application/zip'])
+on conflict (id) do nothing;
+
+-- Feature-expansion (2026-05): private bucket holding each user's uploaded
+-- brand-kit logo. Limit 2 MB; PNG/WebP/SVG only. Worker uses the service-role
+-- client to read these; users never get a public URL.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('brand-assets', 'brand-assets', false, 2097152, array['image/png','image/webp','image/svg+xml'])
 on conflict (id) do nothing;

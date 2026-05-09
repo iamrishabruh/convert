@@ -15,6 +15,29 @@ export type PlanFeatures = {
    * TODO: when adding new free tools, add a matching quota field here per plan.
    */
   monthlyResizes: number;
+
+  // ── Feature-expansion gates (added 2026-05) ─────────────────────────────
+  // Each feature MUST be checked via this flag, never via `plan === 'pro'`.
+
+  /** Upload a brokerage / business logo and stamp it on watermarked outputs. */
+  customWatermarkLogo: boolean;
+  /** Mark one source photo as the listing cover; gets `00-cover-` prefix. */
+  coverPhotoSelection: boolean;
+  /** Wrap every output folder in a `<listing-label>/` parent inside the ZIP. */
+  perListingFolder: boolean;
+  /** Auto brightness/contrast/sharpen pass on every output. */
+  photoEnhancement: boolean;
+  /**
+   * AI virtual staging via Replicate — empty room → furnished room.
+   * Each staged photo costs additional credits (see VIRTUAL_STAGING_EXTRA_CREDITS).
+   */
+  virtualStaging: boolean;
+  /** Manually tag each photo with a room and use it as the filename prefix. */
+  manualRoomLabels: boolean;
+  /** Auto-detect the room from the image content via OpenAI Vision. */
+  autoRoomDetection: boolean;
+  /** Max additional email recipients (excluding the requester) for ZIP delivery. */
+  maxNotifyRecipients: number;
 };
 
 export type PlanDefinition = {
@@ -49,7 +72,15 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       requestPreset: true,
       multipleBrandKits: false,
       convertWatermarkRequired: true,
-      monthlyResizes: -1     // uses IP-based 30/hour limit
+      monthlyResizes: -1,
+      customWatermarkLogo: false,
+      coverPhotoSelection: false,
+      perListingFolder: false,
+      photoEnhancement: false,
+      virtualStaging: false,
+      manualRoomLabels: false,
+      autoRoomDetection: false,
+      maxNotifyRecipients: 0
     }
   },
   starter: {
@@ -67,7 +98,15 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       requestPreset: true,
       multipleBrandKits: false,
       convertWatermarkRequired: false,
-      monthlyResizes: 500
+      monthlyResizes: 500,
+      customWatermarkLogo: false,
+      coverPhotoSelection: false,
+      perListingFolder: false,
+      photoEnhancement: false,
+      virtualStaging: false,
+      manualRoomLabels: false,
+      autoRoomDetection: false,
+      maxNotifyRecipients: 0
     }
   },
   business: {
@@ -85,7 +124,15 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       requestPreset: true,
       multipleBrandKits: false,
       convertWatermarkRequired: false,
-      monthlyResizes: 2000
+      monthlyResizes: 2000,
+      customWatermarkLogo: true,
+      coverPhotoSelection: true,
+      perListingFolder: true,
+      photoEnhancement: false,
+      virtualStaging: false,
+      manualRoomLabels: true,
+      autoRoomDetection: false,
+      maxNotifyRecipients: 5
     }
   },
   pro: {
@@ -103,10 +150,51 @@ export const PLANS: Record<PlanKey, PlanDefinition> = {
       requestPreset: true,
       multipleBrandKits: true,
       convertWatermarkRequired: false,
-      monthlyResizes: 5000
+      monthlyResizes: 5000,
+      customWatermarkLogo: true,
+      coverPhotoSelection: true,
+      perListingFolder: true,
+      photoEnhancement: true,
+      virtualStaging: true,
+      manualRoomLabels: true,
+      autoRoomDetection: true,
+      maxNotifyRecipients: 5
     }
   }
 };
+
+// ── Feature-pricing constants ───────────────────────────────────────────────
+//
+// Virtual staging is a real-cost API call (~$0.04-$0.10/photo via Replicate).
+// We charge users 5 credits per staged photo (1 base + 4 extra) so the
+// per-image margin stays positive even on the lowest plan that has it (Pro).
+// If you change the underlying staging model price, update this constant.
+export const VIRTUAL_STAGING_EXTRA_CREDITS = 4;
+
+/** Allowed room labels — kept in one place so UI, API, and worker stay in sync. */
+export const ROOM_LABELS = [
+  'exterior',
+  'living-room',
+  'kitchen',
+  'dining-room',
+  'bedroom',
+  'bathroom',
+  'office',
+  'garage',
+  'backyard',
+  'other'
+] as const;
+export type RoomLabel = typeof ROOM_LABELS[number];
+
+/** Subset of rooms allowed as virtual-staging targets (per the spec). */
+export const STAGEABLE_ROOMS = ['living-room', 'bedroom', 'dining-room', 'office', 'kitchen'] as const;
+export type StageableRoom = typeof STAGEABLE_ROOMS[number];
+
+export const LOGO_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+export type LogoPosition = typeof LOGO_POSITIONS[number];
+
+export const LOGO_SCALES = ['small', 'medium', 'large'] as const;
+export type LogoScale = typeof LOGO_SCALES[number];
 
 export const PLAN_LIMITS: Record<PlanKey, { monthlyImages: number; maxImagesPerJob: number }> = {
   free:     { monthlyImages: PLANS.free.monthlyImages,     maxImagesPerJob: PLANS.free.maxImagesPerJob },

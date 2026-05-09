@@ -24,6 +24,7 @@
     "next": "latest",
     "react": "latest",
     "react-dom": "latest",
+    "resend": "^6.12.3",
     "sharp": "latest",
     "stripe": "latest",
     "tsx": "latest",

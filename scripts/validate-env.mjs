@@ -1,3 +1,11 @@
+// Required env vars by deployment scope.
+//
+// Optional vars (Feature-expansion 2026-05): RESEND_API_KEY, RESEND_FROM_EMAIL,
+// REPLICATE_API_TOKEN, REPLICATE_STAGING_MODEL, OPENAI_API_KEY are NOT in the
+// "required" lists below — if missing, the corresponding feature degrades
+// gracefully (worker logs a clear error, that file falls back, job still
+// finishes). They appear in the optional warning section so operators
+// running `npm run validate:env` can see they exist.
 const scopes = {
   local: [
     'NEXT_PUBLIC_SITE_URL',
@@ -31,6 +39,14 @@ const scopes = {
   ]
 };
 
+const optional = {
+  RESEND_API_KEY:           'Email-the-ZIP (Feature 7) — emails will be skipped silently.',
+  RESEND_FROM_EMAIL:        'Email-the-ZIP (Feature 7) — defaults to "Con-vrt <noreply@con-vrt.com>".',
+  REPLICATE_API_TOKEN:      'Virtual staging (Feature 5, Pro) — staged photos will fall back to original.',
+  REPLICATE_STAGING_MODEL:  'Virtual staging (Feature 5, Pro) — defaults to adirik/interior-design.',
+  OPENAI_API_KEY:           'Auto room detection (Feature 6, Pro) — falls back to "other".'
+};
+
 const scope = process.argv[2] || 'local';
 if (!scopes[scope]) {
   console.error(`Unknown env scope "${scope}". Use one of: ${Object.keys(scopes).join(', ')}`);
@@ -43,4 +59,10 @@ if (missing.length) {
   process.exit(1);
 }
 
-console.log(`All required ${scope} env vars are present.`);
+const missingOptional = Object.entries(optional).filter(([key]) => !process.env[key]);
+if (missingOptional.length) {
+  console.warn(`\nOptional env vars not set (feature will gracefully degrade):`);
+  for (const [key, note] of missingOptional) console.warn(`  - ${key}: ${note}`);
+}
+
+console.log(`\nAll required ${scope} env vars are present.`);

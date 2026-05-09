@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { OutputSpec } from '@/lib/presets';
+import { LogoPosition, LogoScale } from '@/lib/plans';
 
 export function extForFormat(format: OutputSpec['format']) {
   if (format === 'jpeg') return 'jpg';
@@ -97,38 +98,149 @@ function textWatermarkBadge(text: string, refWidth: number): Buffer {
 /**
  * Watermark options passed to transformImage.
  *
- * - `logo`  : Convert logo badge stamped on EVERY output (free plan, force: true always).
- * - `text`  : Custom text badge stamped only on outputs where spec.watermark === true (paid plan).
- * - undefined: No watermark at all (paid plan, no custom text set).
+ * - `logo`         : Convert logo badge stamped on EVERY output (free plan).
+ * - `logo-custom`  : User's brand logo on outputs where spec.watermark === true (Business+/Pro).
+ * - `text`         : Custom text badge on outputs where spec.watermark === true (paid plan).
+ * - undefined      : No watermark at all (paid plan, no custom watermark set).
  */
 export type WatermarkOptions =
-  | { type: 'logo' }               // Convert logo forced on all outputs
-  | { type: 'text'; text: string } // custom text, only on spec.watermark outputs
+  | { type: 'logo' }
+  | {
+      type: 'logo-custom';
+      buffer: Buffer;
+      position: LogoPosition;
+      opacity: number;   // 0.30 – 1.00
+      scale: LogoScale;
+    }
+  | { type: 'text'; text: string }
   | undefined;
+
+/**
+ * Resizes a user-uploaded brand logo so it sits ~`scale` of the reference width
+ * and applies a uniform opacity multiplier on the alpha channel. Always returns
+ * a PNG buffer with an alpha channel preserved.
+ *
+ * Scale → fraction of refWidth:
+ *   small  = 8 %
+ *   medium = 12 %
+ *   large  = 18 %
+ *
+ * Opacity is applied with .composite + sharp's `linear` on the alpha channel
+ * (multiplying by [opacity]) so it works for both opaque and pre-existing
+ * partially-transparent logos.
+ */
+export async function customLogoBadge(
+  logoBuffer: Buffer,
+  refWidth: number,
+  opacity: number,
+  scale: LogoScale,
+): Promise<Buffer> {
+  const fraction = scale === 'small' ? 0.08 : scale === 'large' ? 0.18 : 0.12;
+  const targetWidth = Math.max(60, Math.min(Math.floor(refWidth * fraction), 800));
+
+  // Ensure the input has an alpha channel so the .linear() multiplier
+  // has something to work on for fully-opaque PNGs / WebPs.
+  const resized = await sharp(logoBuffer, { failOn: 'none' })
+    .resize({ width: targetWidth, withoutEnlargement: false })
+    .ensureAlpha()
+    .png()
+    .toBuffer();
+
+  const clamped = Math.max(0.30, Math.min(1.00, opacity));
+  if (clamped >= 0.999) return resized;
+
+  // Multiply ONLY the alpha channel by `clamped`. RGB stays untouched.
+  // Sharp's typings don't formally include channel-specific .linear(),
+  // but the runtime supports `extractChannel(3) → linear → joinChannel`.
+  const rgb = await sharp(resized).removeAlpha().toBuffer();
+  const alpha = await sharp(resized)
+    .extractChannel(3)
+    .linear(clamped, 0)
+    .toBuffer();
+
+  return sharp(rgb)
+    .ensureAlpha()
+    .joinChannel(alpha)
+    .png()
+    .toBuffer();
+}
+
+/**
+ * Computes [left, top] for placing a `bw × bh` badge at the given corner of
+ * an `actualW × actualH` canvas with `pad` pixels of margin from the edges.
+ */
+function cornerCoords(
+  position: LogoPosition,
+  actualW: number,
+  actualH: number,
+  bw: number,
+  bh: number,
+  pad: number,
+): { left: number; top: number } {
+  const right  = Math.max(0, actualW - bw - pad);
+  const bottom = Math.max(0, actualH - bh - pad);
+  switch (position) {
+    case 'top-left':     return { left: pad,   top: pad };
+    case 'top-right':    return { left: right, top: pad };
+    case 'bottom-left':  return { left: pad,   top: bottom };
+    case 'bottom-right':
+    default:             return { left: right, top: bottom };
+  }
+}
+
+/**
+ * Auto-enhance pipeline (Pro feature). Adds gentle brightness/contrast
+ * normalisation and a light sharpen. Order matters: normalize first so
+ * the brightness modulation doesn't blow out highlights.
+ */
+export function enhancePipeline(pipeline: sharp.Sharp): sharp.Sharp {
+  return pipeline
+    .normalize()
+    .modulate({ brightness: 1.04 })
+    .sharpen({ sigma: 0.8 });
+}
+
+/**
+ * Optional knobs for transformImage that don't relate to watermarking.
+ * Kept as a discrete options bag so future flags can be added without
+ * adding more positional arguments. Existing callers passing only
+ * (input, spec, watermark) keep working — every field is optional.
+ */
+export type TransformOptions = {
+  /** Pro auto-enhance pass. Skipped automatically for `originals/`. */
+  enhance?: boolean;
+};
 
 /**
  * Transforms a single image according to an OutputSpec and optional watermark.
  *
  * Watermark placement:
- *   - WatermarkOptions.type === 'logo'  → logo badge on EVERY output regardless of spec.watermark
- *   - WatermarkOptions.type === 'text'  → text badge only when spec.watermark === true
- *   - undefined                         → no watermark
+ *   - WatermarkOptions.type === 'logo'         → Convert logo on EVERY output
+ *   - WatermarkOptions.type === 'logo-custom'  → user logo only when spec.watermark === true
+ *   - WatermarkOptions.type === 'text'         → text badge only when spec.watermark === true
+ *   - undefined                                 → no watermark
+ *
+ * Auto-enhance is applied AFTER .rotate() and BEFORE the resize step so that
+ * histogram normalisation operates on the full source dynamic range, not on
+ * a downscaled / cropped variant.
  */
 export async function transformImage(
   input: Buffer,
   spec: OutputSpec,
   watermark?: WatermarkOptions,
+  options?: TransformOptions,
 ): Promise<Buffer> {
-  const pipeline = sharp(input, { failOn: 'none' })
-    .rotate()
+  let pipeline = sharp(input, { failOn: 'none' }).rotate();
+  if (options?.enhance) pipeline = enhancePipeline(pipeline);
+  pipeline = pipeline
     .resize({ width: spec.width, height: spec.height, fit: spec.fit, withoutEnlargement: false })
     .withMetadata({ orientation: 1 });
 
   const shouldWatermark =
-    watermark?.type === 'logo' ||                           // always force logo
-    (watermark?.type === 'text' && spec.watermark === true); // text only on flagged outputs
+    watermark?.type === 'logo' ||
+    ((watermark?.type === 'text' || watermark?.type === 'logo-custom') && spec.watermark === true);
 
-  if (shouldWatermark) {
+  if (shouldWatermark && watermark) {
     // Resize first so we know the actual pixel dimensions before compositing.
     // This prevents "composite must have same dimensions or smaller" with fit:'inside'.
     const resizedBuf = await pipeline.png().toBuffer();
@@ -136,23 +248,25 @@ export async function transformImage(
     const actualW    = meta.width  ?? spec.width;
     const actualH    = meta.height ?? spec.height;
 
-    const badge =
-      watermark!.type === 'logo'
-        ? convertLogoBadge(actualW)
-        : textWatermarkBadge((watermark as { type: 'text'; text: string }).text, actualW);
+    let badge: Buffer;
+    let position: LogoPosition = 'bottom-right';
 
-    // Read badge dimensions so we can place it with explicit padding from the corner
+    if (watermark.type === 'logo') {
+      badge = convertLogoBadge(actualW);
+    } else if (watermark.type === 'logo-custom') {
+      badge = await customLogoBadge(watermark.buffer, actualW, watermark.opacity, watermark.scale);
+      position = watermark.position;
+    } else {
+      badge = textWatermarkBadge(watermark.text, actualW);
+    }
+
     const badgeMeta = await sharp(badge).metadata();
     const bw = badgeMeta.width  ?? 100;
     const bh = badgeMeta.height ?? 100;
     const pad = Math.max(12, Math.floor(actualW * 0.025)); // ~2.5% of width, min 12px
+    const { left, top } = cornerCoords(position, actualW, actualH, bw, bh, pad);
 
-    const composited = sharp(resizedBuf)
-      .composite([{
-        input: badge,
-        left: Math.max(0, actualW  - bw - pad),
-        top:  Math.max(0, actualH  - bh - pad),
-      }]);
+    const composited = sharp(resizedBuf).composite([{ input: badge, left, top }]);
 
     if (spec.format === 'jpeg') return composited.jpeg({ quality: spec.quality, mozjpeg: true }).toBuffer();
     if (spec.format === 'png')  return composited.png({ quality: spec.quality }).toBuffer();

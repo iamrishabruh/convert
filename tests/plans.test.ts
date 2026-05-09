@@ -37,3 +37,36 @@ test('paid feature gates are explicit', () => {
   assert.equal(getPlanDefinition('business').features.savedBrandKits, true);
   assert.equal(getPlanDefinition('pro').features.priorityQueue, true);
 });
+
+test('feature-expansion gates: Business+ vs Pro-only flags', () => {
+  // Business + Pro
+  for (const key of ['business', 'pro'] as const) {
+    const f = getPlanDefinition(key).features;
+    assert.equal(f.customWatermarkLogo, true,  `${key} should have customWatermarkLogo`);
+    assert.equal(f.coverPhotoSelection, true,  `${key} should have coverPhotoSelection`);
+    assert.equal(f.perListingFolder,    true,  `${key} should have perListingFolder`);
+    assert.equal(f.manualRoomLabels,    true,  `${key} should have manualRoomLabels`);
+    assert.equal(f.maxNotifyRecipients, 5,     `${key} should allow 5 extra recipients`);
+  }
+
+  // Pro-only
+  assert.equal(getPlanDefinition('pro').features.photoEnhancement,    true);
+  assert.equal(getPlanDefinition('pro').features.virtualStaging,      true);
+  assert.equal(getPlanDefinition('pro').features.autoRoomDetection,   true);
+  assert.equal(getPlanDefinition('business').features.photoEnhancement,    false);
+  assert.equal(getPlanDefinition('business').features.virtualStaging,      false);
+  assert.equal(getPlanDefinition('business').features.autoRoomDetection,   false);
+
+  // Free + Starter — none of the new features
+  for (const key of ['free', 'starter'] as const) {
+    const f = getPlanDefinition(key).features;
+    assert.equal(f.customWatermarkLogo, false, `${key} should NOT have customWatermarkLogo`);
+    assert.equal(f.coverPhotoSelection, false, `${key} should NOT have coverPhotoSelection`);
+    assert.equal(f.perListingFolder,    false, `${key} should NOT have perListingFolder`);
+    assert.equal(f.photoEnhancement,    false, `${key} should NOT have photoEnhancement`);
+    assert.equal(f.virtualStaging,      false, `${key} should NOT have virtualStaging`);
+    assert.equal(f.manualRoomLabels,    false, `${key} should NOT have manualRoomLabels`);
+    assert.equal(f.autoRoomDetection,   false, `${key} should NOT have autoRoomDetection`);
+    assert.equal(f.maxNotifyRecipients, 0,     `${key} should NOT allow extra recipients`);
+  }
+});

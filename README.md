@@ -32,16 +32,31 @@ Current presets:
 
 ## Plans, limits, and features
 
-Plan definitions live in `lib/plans.ts` and are enforced in API routes.
+Plan definitions live in `lib/plans.ts` and are enforced in API routes via `features.<flag>`.
 
-| Plan | Monthly credits | Max images/job | Enforced features |
+| Plan | Monthly credits | Max images/job | Headline features |
 | --- | ---: | ---: | --- |
-| Free | 20 | 10 | Convert watermark required, no custom watermark, no custom filename prefix |
-| Starter | 250 | 50 | Custom watermarking, Convert watermark removed |
-| Business | 1,500 | 100 | Saved brand kit, custom filename prefix, larger job history |
-| Pro | 7,500 | 250 | Business features plus highest queue priority |
+| Free | 20 | 10 | Con-vrt watermark required |
+| Starter | 250 | 50 | Custom text watermark, Con-vrt watermark removed |
+| Business | 1,500 | 100 | Saved brand kit + **custom logo watermark**, custom filename prefix, **per-listing folder**, **cover photo selection**, **manual room labels**, **email ZIP to up to 5 extra recipients** |
+| Pro | 7,500 | 250 | All Business features + highest queue priority + **photo enhancement** (auto brightness/contrast/sharpen) + **virtual staging** (5 credits/photo) + **auto room detection** |
 
-One uploaded source image = one credit. Generated output files do not consume additional credits.
+One uploaded source image = one credit. Generated output files do not consume additional credits. Virtually-staged photos cost 5 credits each (1 base + 4 surcharge for the staging API call).
+
+### Feature-expansion (2026-05) — what each new feature does
+
+- **Custom logo watermark** (Business+): upload a PNG/WebP/SVG to your Brand Kit and we stamp it on every watermarked output instead of the text badge. Position, size, and opacity are configurable.
+- **Cover photo selection** (Business+): mark one source photo as the listing cover; its outputs all get a `00-cover-` prefix so MLS / portals sort it first.
+- **Per-listing folder** (Business+): set a `Listing label` (e.g. `123-main-st`) and the ZIP unzips to `123-main-st/01-listing-ready-jpg/...` so multi-listing workflows stay organised.
+- **Photo enhancement** (Pro): auto brightness + contrast normalisation + light sharpen on every output. Skipped for the `originals/` folder so you keep the untouched source.
+- **Virtual staging** (Pro): each photo can be flagged as "stage as living-room / bedroom / etc.", which is sent to a Replicate-hosted SDXL interior-staging model (default `adirik/interior-design`, override with `REPLICATE_STAGING_MODEL`). The staged result becomes the source for ALL output transforms. Each staged photo costs 5 credits.
+- **Room labels** (Business+ manual / Pro auto): tag each photo with a room (kitchen, bedroom, …) and we use it as the filename prefix (`kitchen-1-listing.jpg`). Pro accounts can leave the dropdowns on "Auto" and we'll detect the room with OpenAI Vision (`gpt-4o-mini`).
+- **Email the ZIP** (all plans): when a job completes we email the signed download link (valid 7 days) to the requester. Business+ can add up to 5 extra recipients (assistants, partners, VAs).
+
+Optional env vars unlock the corresponding feature; missing them degrades gracefully (worker logs and falls back, job still completes):
+- `RESEND_API_KEY` + `RESEND_FROM_EMAIL` — email delivery
+- `REPLICATE_API_TOKEN` (and optional `REPLICATE_STAGING_MODEL`) — virtual staging
+- `OPENAI_API_KEY` — auto room detection
 
 ## Usage tracking and failed-job refunds
 
@@ -243,6 +258,13 @@ REDIS_URL=
 ADMIN_EMAILS=
 WORKER_CONCURRENCY=
 WORKER_LOCK_DURATION_MS=
+
+# Optional — feature-expansion (2026-05). Missing values degrade gracefully.
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
+REPLICATE_API_TOKEN=
+REPLICATE_STAGING_MODEL=
+OPENAI_API_KEY=
 ```
 
 Vercel:
@@ -260,9 +282,13 @@ STRIPE_PRICE_BUSINESS=
 STRIPE_PRICE_PRO=
 REDIS_URL=
 ADMIN_EMAILS=
+
+# Optional
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
 ```
 
-Worker host:
+Worker host (needs every optional key for the corresponding feature to work, since the worker is what actually calls the third-party APIs):
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=
@@ -270,6 +296,14 @@ SUPABASE_SERVICE_ROLE_KEY=
 REDIS_URL=
 WORKER_CONCURRENCY=
 WORKER_LOCK_DURATION_MS=
+NEXT_PUBLIC_SITE_URL=          # used in the email body's "view this job" link
+
+# Optional — set the ones you want to enable
+RESEND_API_KEY=
+RESEND_FROM_EMAIL=
+REPLICATE_API_TOKEN=
+REPLICATE_STAGING_MODEL=
+OPENAI_API_KEY=
 ```
 
 ## Security and production notes
