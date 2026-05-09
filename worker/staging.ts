@@ -20,6 +20,7 @@
  * the extra credits via `refund_usage`).
  */
 
+import sharp from 'sharp';
 import { StageableRoom } from '@/lib/plans';
 
 const REPLICATE_BASE = 'https://api.replicate.com/v1';
@@ -88,7 +89,22 @@ export async function virtualStageImage(buffer: Buffer, roomType: StageableRoom)
     ? `${REPLICATE_BASE}/models/${slug}/predictions`     // latest-version endpoint
     : `${REPLICATE_BASE}/predictions`;
 
-  const dataUrl = `data:image/jpeg;base64,${buffer.toString('base64')}`;
+  // Normalize to a moderately-sized JPEG before base64-encoding. The source
+  // could be PNG, WebP, or HEIC — the data URL needs to honestly describe
+  // its payload, and most staging models also cap input dimensions, so a
+  // long-edge resize keeps payloads under ~3 MB and avoids 413 errors.
+  let normalized: Buffer;
+  try {
+    normalized = await sharp(buffer, { failOn: 'none' })
+      .rotate()
+      .resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`Could not prepare image for staging: ${msg}`);
+  }
+  const dataUrl = `data:image/jpeg;base64,${normalized.toString('base64')}`;
   const inputBody = ver ? { version: ver, input: buildInput(dataUrl, roomType) }
                         : { input: buildInput(dataUrl, roomType) };
 

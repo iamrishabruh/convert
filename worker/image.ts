@@ -125,9 +125,11 @@ export type WatermarkOptions =
  *   medium = 12 %
  *   large  = 18 %
  *
- * Opacity is applied with .composite + sharp's `linear` on the alpha channel
- * (multiplying by [opacity]) so it works for both opaque and pre-existing
- * partially-transparent logos.
+ * Implementation: we go straight to raw RGBA pixels and walk the alpha bytes.
+ * Earlier revisions tried `extractChannel(3) → linear → joinChannel`, but
+ * Sharp's `joinChannel` APPENDS a channel rather than replacing the existing
+ * alpha — that produced 5-channel buffers and corrupted output. Direct pixel
+ * manipulation is short, deterministic, and respects pre-existing transparency.
  */
 export async function customLogoBadge(
   logoBuffer: Buffer,
@@ -137,30 +139,36 @@ export async function customLogoBadge(
 ): Promise<Buffer> {
   const fraction = scale === 'small' ? 0.08 : scale === 'large' ? 0.18 : 0.12;
   const targetWidth = Math.max(60, Math.min(Math.floor(refWidth * fraction), 800));
+  const clamped = Math.max(0.30, Math.min(1.00, opacity));
 
-  // Ensure the input has an alpha channel so the .linear() multiplier
-  // has something to work on for fully-opaque PNGs / WebPs.
-  const resized = await sharp(logoBuffer, { failOn: 'none' })
+  const sized = await sharp(logoBuffer, { failOn: 'none' })
     .resize({ width: targetWidth, withoutEnlargement: false })
     .ensureAlpha()
-    .png()
-    .toBuffer();
+    .raw()
+    .toBuffer({ resolveWithObject: true });
 
-  const clamped = Math.max(0.30, Math.min(1.00, opacity));
-  if (clamped >= 0.999) return resized;
+  const { width, height, channels } = sized.info;
+  if (channels !== 4) {
+    // Defensive — `ensureAlpha()` should always give us 4 channels. If for
+    // some reason it didn't (e.g. a future Sharp version), just return the
+    // resized PNG without an opacity adjustment so we never crash a job.
+    return sharp(logoBuffer, { failOn: 'none' })
+      .resize({ width: targetWidth, withoutEnlargement: false })
+      .png()
+      .toBuffer();
+  }
 
-  // Multiply ONLY the alpha channel by `clamped`. RGB stays untouched.
-  // Sharp's typings don't formally include channel-specific .linear(),
-  // but the runtime supports `extractChannel(3) → linear → joinChannel`.
-  const rgb = await sharp(resized).removeAlpha().toBuffer();
-  const alpha = await sharp(resized)
-    .extractChannel(3)
-    .linear(clamped, 0)
-    .toBuffer();
+  // Copy out of Sharp's internal buffer before mutating; otherwise we'd
+  // be poking bytes that Sharp may still be reading.
+  const data = Buffer.from(sized.data);
 
-  return sharp(rgb)
-    .ensureAlpha()
-    .joinChannel(alpha)
+  if (clamped < 0.999) {
+    for (let i = 3; i < data.length; i += 4) {
+      data[i] = Math.round(data[i] * clamped);
+    }
+  }
+
+  return sharp(data, { raw: { width, height, channels: 4 } })
     .png()
     .toBuffer();
 }
@@ -169,7 +177,7 @@ export async function customLogoBadge(
  * Computes [left, top] for placing a `bw × bh` badge at the given corner of
  * an `actualW × actualH` canvas with `pad` pixels of margin from the edges.
  */
-function cornerCoords(
+export function cornerCoords(
   position: LogoPosition,
   actualW: number,
   actualH: number,

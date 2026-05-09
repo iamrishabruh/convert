@@ -442,8 +442,15 @@ create policy "brand_kits_update_own" on public.brand_kits for update using (aut
 -- The API route (app/api/jobs/create/route.ts) already accepts HEIC —
 -- this bucket policy is a secondary guard.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('source-images', 'source-images', false, 15728640, array['image/jpeg','image/png','image/webp','image/heic','image/heif'])
+values ('source-images', 'source-images', false, 26214400, array['image/jpeg','image/png','image/webp','image/heic','image/heif'])
 on conflict (id) do nothing;
+
+-- Keep the bucket cap in sync with MAX_FILE_BYTES in app/api/jobs/create/route.ts
+-- (currently 25 MB). `on conflict do nothing` above only takes effect for
+-- fresh installs, so we explicitly update the running bucket here too.
+update storage.buckets
+set file_size_limit = 26214400
+where id = 'source-images' and (file_size_limit is null or file_size_limit < 26214400);
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('output-zips', 'output-zips', false, 524288000, array['application/zip'])

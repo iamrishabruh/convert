@@ -96,18 +96,21 @@ function buildNotifyList(
   notifyMe: boolean,
   requesterEmail: string | undefined,
   maxAdditional: number,
-): { ok: true; emails: string[] } | { ok: false; error: string } {
+): { ok: true; emails: string[] } | { ok: false; status: 400 | 402; error: string } {
   const additional = rawEmails
     .split(',')
     .map(s => s.trim().toLowerCase())
     .filter(Boolean);
   for (const e of additional) {
-    if (!isValidEmail(e)) return { ok: false, error: `Invalid email: ${e}` };
+    if (!isValidEmail(e)) return { ok: false, status: 400, error: `Invalid email: ${e}` };
   }
-  // dedupe additional list
   const dedupAdditional = Array.from(new Set(additional));
   if (dedupAdditional.length > maxAdditional) {
-    return { ok: false, error: `Too many extra recipients — max ${maxAdditional} on this plan.` };
+    return {
+      ok: false,
+      status: 402,
+      error: `Too many extra recipients — max ${maxAdditional} on this plan.`,
+    };
   }
   const out = new Set<string>(dedupAdditional);
   if (notifyMe && requesterEmail) out.add(requesterEmail.toLowerCase());
@@ -267,9 +270,10 @@ export async function POST(req: NextRequest) {
   const enableAutoRoomDetect = wantsAutoRooms && plan.features.autoRoomDetection;
 
   // Email-the-ZIP — additional recipients gated by maxNotifyRecipients.
+  // Invalid email format → 400 (bad input). Quota exceeded → 402 (upgrade).
   const notifyResult = buildNotifyList(notifyEmailsRaw, notifyMe, user.email ?? undefined, plan.features.maxNotifyRecipients);
   if (!notifyResult.ok) {
-    return NextResponse.json({ error: notifyResult.error }, { status: 402 });
+    return NextResponse.json({ error: notifyResult.error }, { status: notifyResult.status });
   }
   const notifyEmails = notifyResult.emails;
 
@@ -349,7 +353,9 @@ export async function POST(req: NextRequest) {
       is_staged: isStaged,
       staged_room_type: stagedRoom,
       room_label: manualRoom ?? null,
-      room_label_source: manualRoom ? 'manual' : 'manual',
+      // Always 'manual' on insert — the worker overwrites it to 'auto' iff
+      // auto-detect is enabled AND the model returns a non-'other' label.
+      room_label_source: 'manual',
     });
   }
 

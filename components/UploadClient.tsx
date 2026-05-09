@@ -323,9 +323,16 @@ export function UploadClient() {
 
     // Build cover + per-file metadata
     const allFiles = isPaired ? (afterFile ? [afterFile] : []) : files;
-    if (plan?.features.coverPhotoSelection && coverFileKey) {
-      const target = allFiles.find(f => fileKey(f) === coverFileKey);
-      if (target) form.append('coverFilename', target.name);
+    if (plan?.features.coverPhotoSelection) {
+      if (isPaired && afterFile) {
+        // Paired packs: the After image is always the cover (we say so in the
+        // UI, this is the implementation). It still has to be a Business+
+        // plan, hence the canCover gate above.
+        form.append('coverFilename', afterFile.name);
+      } else if (coverFileKey) {
+        const target = allFiles.find(f => fileKey(f) === coverFileKey);
+        if (target) form.append('coverFilename', target.name);
+      }
     }
 
     if (plan?.features.virtualStaging) {

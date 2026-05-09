@@ -23,9 +23,12 @@ import {
   type RoomLabel,
   type StageableRoom,
 } from '@/lib/plans';
+import sharp from 'sharp';
 import {
   applyLogoBadge,
+  cornerCoords,
   createSideBySide,
+  customLogoBadge,
   extForFormat,
   transformImage,
   validateImageBuffer,
@@ -229,6 +232,11 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
   }
 
   // ── Auto room detection (Pro) — fill missing labels in parallel ───────────
+  // We DON'T persist 'other' results: if OPENAI_API_KEY is missing or the
+  // model can't classify the photo, detectRoom() returns 'other' for every
+  // file. Stamping that on every filename ("other-1-listing.jpg",
+  // "other-2-listing.jpg"…) would be worse than just using the legacy
+  // slug-based naming, so we skip it.
   if (opts.auto_room_detect) {
     const targets = downloaded.filter(d => !d.file.room_label && d.file.file_role !== 'before');
     if (targets.length) {
@@ -236,19 +244,20 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
         t,
         label: await detectRoom(t.effectiveBuffer),
       })));
-      for (const { t, label } of detected) {
-        // Mutate in-memory and persist back so audit is accurate
+      const useful = detected.filter(({ label }) => label !== 'other');
+      for (const { t, label } of useful) {
         t.file.room_label = label;
         t.file.room_label_source = 'auto';
       }
-      // Best-effort persist (non-blocking semantics — log on failure)
-      const updates = detected.map(({ t, label }) =>
+      const updates = useful.map(({ t, label }) =>
         supabase.from('conversion_job_files')
           .update({ room_label: label, room_label_source: 'auto' })
           .eq('id', t.file.id),
       );
       const results = await Promise.allSettled(updates);
       for (const r of results) if (r.status === 'rejected') console.error('[worker] room_label persist failed', { jobId, reason: r.reason });
+      const skipped = detected.length - useful.length;
+      if (skipped > 0) summaryNotes.push(`auto room detection: ${skipped} photo(s) couldn't be classified — fell back to default filenames`);
     }
   }
 
@@ -323,9 +332,31 @@ async function processJob(bullJob: Job<ConvertJobPayload, void, string>) {
   // ── Before/After collages — same-as-before logic ──────────────────────────
   if (preset.supportsPairing) {
     async function brandCollage(raw: Buffer): Promise<Buffer> {
-      // Only the free-tier Convert logo is composited here. Custom user logos
-      // are skipped — collages aren't standard "watermarked" outputs.
+      // Free plan: stamp the Con-vrt brand badge in the bottom-right.
       if (wmOptions?.type === 'logo') return applyLogoBadge(raw);
+      // Paid Business+/Pro user with a custom logo: composite their logo at
+      // the chosen position. We fall through to a no-op for `text` because
+      // createSideBySide already rendered the text caption inside the collage.
+      if (wmOptions?.type === 'logo-custom') {
+        try {
+          const meta    = await sharp(raw).metadata();
+          const actualW = meta.width  ?? 1080;
+          const actualH = meta.height ?? 1080;
+          const badge   = await customLogoBadge(wmOptions.buffer, actualW, wmOptions.opacity, wmOptions.scale);
+          const bMeta   = await sharp(badge).metadata();
+          const bw  = bMeta.width  ?? 100;
+          const bh  = bMeta.height ?? 100;
+          const pad = Math.max(12, Math.floor(actualW * 0.025));
+          const { left, top } = cornerCoords(wmOptions.position, actualW, actualH, bw, bh, pad);
+          return await sharp(raw).composite([{ input: badge, left, top }]).jpeg({ quality: 90, mozjpeg: true }).toBuffer();
+        } catch (err) {
+          // Logo failure on a collage shouldn't fail the job — emit unbranded.
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn('[worker] brand-collage custom logo failed', { jobId, error: msg });
+          summaryNotes.push(`note: brand logo could not be applied to a collage (${msg})`);
+          return raw;
+        }
+      }
       return raw;
     }
 
