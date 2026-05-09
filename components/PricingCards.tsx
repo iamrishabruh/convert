@@ -9,7 +9,7 @@ const plans = [
     key: 'starter', name: 'Starter', price: '$9/mo',
     images: '250 images/month · 50 images/job',
     features: [
-      'All core presets',
+      'All core packs',
       'ZIP download',
       'Custom watermarking',
       'Con-vrt watermark removed',

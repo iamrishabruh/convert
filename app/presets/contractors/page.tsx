@@ -14,7 +14,7 @@ const OUTPUTS = [
 export default function ContractorsPage() {
   return (
     <main className="page-shell max-w-5xl">
-      <div className="badge mb-5">Preset workflow</div>
+      <div className="badge mb-5">Pack workflow</div>
       <h1 className="text-5xl font-black tracking-[-0.07em] md:text-6xl">
         Before/After Proof Pack
       </h1>
@@ -62,7 +62,7 @@ export default function ContractorsPage() {
       </div>
 
       <div className="mt-10 flex flex-wrap gap-3">
-        <Link className="btn" href="/signup">Try this preset free →</Link>
+        <Link className="btn" href="/signup">Try this pack free →</Link>
         <Link className="btn-secondary" href="/app/upload">Go to upload →</Link>
       </div>
     </main>

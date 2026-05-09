@@ -22,7 +22,7 @@ export default function HomePage() {
           <div className="mt-12 grid grid-cols-3 gap-px border border-line w-full max-w-lg">
             {[
               ['7', 'output files per upload'],
-              ['3', 'preset workflows'],
+              ['3', 'pack workflows'],
               ['1', 'ZIP, ready to use'],
             ].map(([n, l]) => (
               <div key={l} className="bg-panel/40 px-4 py-4 text-center">
@@ -77,7 +77,7 @@ export default function HomePage() {
           </div>
           <div className="grid gap-0 md:grid-cols-3">
             {([
-              ['01', 'Choose a preset', 'Pick the workflow that matches your business — real estate, contracting, or beauty.'],
+              ['01', 'Choose a pack', 'Pick the workflow that matches your business — real estate, contracting, or beauty.'],
               ['02', 'Upload your photos', 'Drop in raw iPhone photos, JPGs, PNGs, or WebP files. Add your brand name and watermark.'],
               ['03', 'Download your ZIP', 'Get a ZIP organized into labeled folders — one for every platform you post to.'],
             ] as const).map(([n, t, d], i) => (

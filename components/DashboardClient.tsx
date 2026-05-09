@@ -10,15 +10,9 @@ const SECONDARY_ITEMS = [
   { href: '/app/jobs',           label: 'Job history',       desc: 'Download completed ZIPs, view errors',  icon: '📋' },
   { href: '/app/brand-kit',      label: 'Brand kit',         desc: 'Save watermark, name, filename prefix', icon: '🎨' },
   { href: '/app/billing',        label: 'Billing & plan',    desc: 'Upgrade, manage, view usage',            icon: '💳' },
-  { href: '/app/request-preset', label: 'Request a preset',  desc: 'Tell us the workflow you need',          icon: '✉️' },
+  { href: '/app/request-preset', label: 'Request a pack',    desc: 'Tell us the workflow you need',          icon: '✉️' },
   { href: '/tools/resize',       label: 'Free image resizer', desc: 'Resize any image — no account needed',  icon: '↔️' },
 ];
-
-async function logout() {
-  const supabase = createBrowserSupabase();
-  await supabase.auth.signOut();
-  window.location.href = '/';
-}
 
 export function DashboardClient() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -49,15 +43,10 @@ export function DashboardClient() {
     <main className="page-shell max-w-5xl">
 
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="eyebrow">Dashboard</p>
-          <h1 className="mt-2 text-4xl font-black tracking-[-0.06em]">Con-vrt</h1>
-          {email && <p className="mt-1 text-sm text-muted">{email}</p>}
-        </div>
-        <button onClick={logout} className="text-xs font-bold uppercase tracking-widest text-muted hover:text-red-400 transition-colors">
-          Logout
-        </button>
+      <div>
+        <h1 className="text-4xl font-black tracking-[-0.06em] md:text-5xl">
+          Welcome back{email ? <span className="text-muted font-normal"> · {email}</span> : null}
+        </h1>
       </div>
 
       {/* Primary action */}

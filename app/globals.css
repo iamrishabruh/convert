@@ -1,49 +1,202 @@
 @import "tailwindcss";
 @config "../tailwind.config.ts";
 
-:root { color-scheme: dark; }
+:root { color-scheme: light; }
 * { box-sizing: border-box; }
-html { @apply bg-ink; }
+html { background-color: #F5F2EA; }
+
+/* ── Body: cream base + vivid warm gradient orbs ──────────────────────────
+ * The orbs sit under everything so the frosted-glass cards have something
+ * colorful to refract through. background-attachment: fixed keeps them put
+ * as the page scrolls.
+ * ──────────────────────────────────────────────────────────────────────── */
 body {
-  @apply min-h-screen bg-ink text-paper antialiased;
-  background:
-    radial-gradient(circle at 50% -10%, rgba(240, 238, 232, 0.08), transparent 34rem),
-    linear-gradient(180deg, #2b2b2a 0%, #252525 42%, #202020 100%);
+  min-height: 100vh;
+  color: #1F1F1E;
+  -webkit-font-smoothing: antialiased;
+  background-color: #F5F2EA;
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(255, 170, 120, 0.55), transparent 38%),
+    radial-gradient(circle at 88% 8%,  rgba(255, 140, 170, 0.45), transparent 36%),
+    radial-gradient(circle at 50% 92%, rgba(255, 200, 100, 0.40), transparent 42%),
+    radial-gradient(circle at 80% 60%, rgba(168, 200, 255, 0.35), transparent 38%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
 }
-a { @apply text-paper transition-colors duration-200; }
-::selection { @apply bg-paper text-ink; }
-.input {
-  @apply w-full rounded-none border border-line bg-[#242424] px-4 py-3 text-paper outline-none transition duration-200 placeholder:text-muted/60 focus:border-paper focus:bg-[#202020];
-}
-.btn {
-  @apply inline-flex items-center justify-center rounded-none bg-paper px-5 py-3 text-sm font-bold uppercase tracking-[0.18em] text-ink transition duration-200 hover:bg-white disabled:opacity-50;
-}
-.btn-secondary {
-  @apply inline-flex items-center justify-center rounded-none border border-paper/45 bg-transparent px-5 py-3 text-sm font-bold uppercase tracking-[0.18em] text-paper transition duration-200 hover:border-paper hover:bg-paper hover:text-ink;
-}
+
+a { color: inherit; transition: color .2s ease; }
+::selection { background-color: #1F1F1E; color: #F5F2EA; }
+
+/* ── Glass primitives ───────────────────────────────────────────────────
+ * IMPORTANT: these are intentionally NOT inside @layer components.
+ * Per the CSS cascade-layers spec, unlayered styles (e.g. body { color }) BEAT
+ * layered styles regardless of selector specificity. Wrapping .btn in a
+ * layer caused buttons to inherit body's dark text on a dark bg (invisible).
+ * Keeping these unlayered ensures `.btn { color }` wins over body via normal
+ * specificity.
+ * ─────────────────────────────────────────────────────────────────────── */
+
+.glass,
 .card {
-  @apply rounded-none border border-line bg-[#2f2f2e]/85 p-6 shadow-2xl shadow-black/10 backdrop-blur;
+  border-radius: 0;
+  padding: 1.5rem;
+  background-color: rgba(255, 255, 255, 0.45);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+          backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 14px 40px -16px rgba(31, 31, 30, 0.22),
+    0 2px 6px rgba(31, 31, 30, 0.06);
 }
+
+.glass-strong {
+  background-color: rgba(255, 255, 255, 0.65);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+          backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 16px 44px -18px rgba(31, 31, 30, 0.24);
+}
+
+/* ── Inputs ─────────────────────────────────────────────────────────── */
+
+.input {
+  width: 100%;
+  border-radius: 0;
+  border: 1px solid rgba(217, 211, 197, 0.7);
+  padding: 0.75rem 1rem;
+  color: #1F1F1E;
+  outline: none;
+  transition: background-color .2s, border-color .2s;
+  background-color: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(10px);
+          backdrop-filter: blur(10px);
+}
+.input::placeholder { color: rgba(110, 105, 96, 0.6); }
+.input:focus { background-color: rgba(255, 255, 255, 0.85); border-color: #1F1F1E; }
+
+/* ── Buttons ────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  background-color: #1F1F1E;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: #F5F2EA;
+  transition: background-color .2s, transform .15s, box-shadow .2s;
+  box-shadow: 0 8px 22px -10px rgba(31, 31, 30, 0.55);
+}
+.btn:hover { background-color: #0a0a0a; }
+.btn:disabled { cursor: not-allowed; opacity: 0.5; }
+
+.btn-secondary {
+  display: inline-flex;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0;
+  border: 1px solid rgba(31, 31, 30, 0.35);
+  padding: 0.75rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: #1F1F1E;
+  transition: background-color .2s, border-color .2s, color .2s;
+  background-color: rgba(255, 255, 255, 0.4);
+  -webkit-backdrop-filter: blur(10px);
+          backdrop-filter: blur(10px);
+}
+.btn-secondary:hover { background-color: #1F1F1E; color: #F5F2EA; border-color: #1F1F1E; }
+.btn-secondary:disabled { cursor: not-allowed; opacity: 0.5; }
+
+button:not(:disabled) { cursor: pointer; }
+
+/* ── Misc primitives ────────────────────────────────────────────────── */
+
 .badge {
-  @apply inline-flex rounded-none border border-paper/25 bg-paper/5 px-3 py-1 text-[0.68rem] font-bold uppercase tracking-[0.22em] text-muted;
+  display: inline-flex;
+  border: 1px solid rgba(31, 31, 30, 0.25);
+  background-color: rgba(31, 31, 30, 0.04);
+  padding: 0.25rem 0.75rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  color: #6E6960;
 }
+
 .eyebrow {
-  @apply text-xs font-bold uppercase tracking-[0.32em] text-muted;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.32em;
+  color: #6E6960;
 }
+
 .page-shell {
-  @apply mx-auto max-w-7xl px-5 py-12 md:px-8 md:py-20;
+  max-width: 80rem;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 3rem 1.25rem;
 }
+@media (min-width: 768px) {
+  .page-shell { padding: 5rem 2rem; }
+}
+
+/* ── Navbar / Footer ────────────────────────────────────────────────── */
+
+header.sticky {
+  background-color: rgba(245, 242, 234, 0.55) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+          backdrop-filter: blur(28px) saturate(170%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+footer {
+  background-color: rgba(245, 242, 234, 0.5) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+          backdrop-filter: blur(24px) saturate(160%);
+  border-top: 1px solid rgba(255, 255, 255, 0.6);
+}
+
+/* ── Color remaps so dark-mode utility text stays readable on cream ───── */
+
 .text-slate-200,
 .text-slate-300,
 .text-slate-400,
-.text-slate-500 {
-  color: #B8B4AA !important;
-}
+.text-slate-500 { color: #6E6960 !important; }
+.text-slate-600 { color: #4A4640 !important; }
+
+.text-emerald-200, .text-emerald-300 { color: #047857 !important; }
+.text-red-200,     .text-red-300     { color: #B91C1C !important; }
+.text-amber-200,   .text-amber-300   { color: #B45309 !important; }
+.text-blue-200,    .text-blue-300    { color: #1D4ED8 !important; }
+
 .bg-slate-800,
-.bg-card\/70 {
-  background-color: rgba(240, 238, 232, 0.06) !important;
-}
+.bg-card\/70 { background-color: rgba(31, 31, 31, 0.05) !important; }
+
 .rounded-xl,
-.rounded-2xl {
-  border-radius: 0 !important;
+.rounded-2xl { border-radius: 0 !important; }
+
+/* ── Fallback for browsers without backdrop-filter ───────────────────── */
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .card,
+  .glass,
+  .input,
+  .btn-secondary { background-color: rgba(255, 255, 255, 0.92); }
+  .glass-strong  { background-color: rgba(255, 255, 255, 0.96); }
+  header.sticky  { background-color: rgba(245, 242, 234, 0.95) !important; }
+  footer         { background-color: rgba(245, 242, 234, 0.95) !important; }
 }

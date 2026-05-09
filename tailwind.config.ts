@@ -5,12 +5,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: '#282828',
-        panel: '#30302F',
-        line: '#464540',
-        glow: '#F0EEE8',
-        paper: '#F0EEE8',
-        muted: '#B8B4AA'
+        ink:   '#F5F2EA', // soft warm cream — primary background
+        panel: '#FFFFFF', // pure white — card surface (pops on the cream bg)
+        line:  '#D9D3C5', // warm tan border
+        glow:  '#1F1F1E', // deep ink for emphasis
+        paper: '#1F1F1E', // primary text & primary-button background
+        muted: '#6E6960'  // secondary text
       }
     }
   },

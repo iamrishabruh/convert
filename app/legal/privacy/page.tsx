@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = { title: 'Privacy Policy — Con-vrt' };
 
 const EFFECTIVE = 'May 8, 2026';
-const EMAIL     = 'legal@con-vrt.com'; // update to real address
+const EMAIL     = 'rishabh@reachmindllc.com'; // update to real address
 
 export default function PrivacyPage() {
   return (

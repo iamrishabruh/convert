@@ -16,7 +16,7 @@ export function PresetCard({
   return (
     <div className="card flex min-h-full flex-col">
       <div className="flex items-center justify-between">
-        <div className="badge">Preset</div>
+        <div className="badge">Pack</div>
         {outputCount && (
           <span className="text-xs text-muted">{outputCount} files per upload</span>
         )}
