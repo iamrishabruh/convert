@@ -1,5 +1,7 @@
 # Convert — business image workflow SaaS
 
+See the [engineering review and verification record](docs/engineering-case-study.md) for executed checks, source references, and limitations.
+
 ## Reviewer quick start
 
 **Engineering focus:** asynchronous SaaS architecture, tenant-scoped storage, usage reservation and idempotent billing. Review the architecture and end-to-end flow below, then run the documented typecheck and tests. Full integration requires configured external services; no live throughput or revenue benchmark is claimed here.
