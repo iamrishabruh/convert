@@ -1,5 +1,19 @@
 # Convert — business image workflow SaaS
 
+## Reviewer quick start
+
+**Engineering focus:** asynchronous SaaS architecture, tenant-scoped storage, usage reservation and idempotent billing. Review the architecture and end-to-end flow below, then run the documented typecheck and tests. Full integration requires configured external services; no live throughput or revenue benchmark is claimed here.
+
+```mermaid
+flowchart LR
+  UI[Next.js] --> API[Authenticated API]
+  API --> DB[(Supabase)]
+  API --> Q[BullMQ / Redis]
+  Q --> W[Image worker]
+  W --> S[Private storage]
+  Stripe --> API
+```
+
 Convert is a paid, queued image workflow app for businesses. It is not a generic image converter: users choose a business preset, upload source photos once, and receive an organized ZIP of platform-ready folders for websites, social media, Google Business, email, listings, watermarked files, before/after collages, and other preset-specific outputs.
 
 Current presets:
